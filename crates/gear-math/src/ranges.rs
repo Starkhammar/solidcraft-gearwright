@@ -180,6 +180,9 @@ pub fn title(field: &str) -> &str {
         "angle" => "Angle",
         "axis" => "Axis",
         "backlash" => "Backlash",
+        "bearing" => "Bearing",
+        "bearing_count" => "Bearings",
+        "bearing_fit" => "Bearing fit",
         "body_count" => "Spokes or holes",
         "body_style" => "Body",
         "bore_diameter" => "Bore size",
@@ -253,6 +256,7 @@ pub const PROFILE_SHIFT: Range = Range::closed(SHIFT_MIN, SHIFT_MAX, Modules);
 pub const ADDENDUM: Range = Range::new(Excl(0.0), Incl(ADDENDUM_MAX), Modules);
 pub const BACKLASH: Range = Range::closed(0.0, BACKLASH_MAX, Mm);
 pub const BORE_OVERSIZE: Range = Range::closed(0.0, BORE_OVERSIZE_MAX, Mm);
+pub const BEARING_FIT: Range = Range::closed(0.0, BEARING_FIT_MAX, Mm);
 pub const BODY_COUNT: Range = Range::closed(BODY_COUNT_MIN as f64, BODY_COUNT_MAX as f64, Count);
 pub const STARTS: Range = Range::closed(WORM_STARTS_MIN as f64, WORM_STARTS_MAX as f64, Count);
 pub const THREAD_SHARE: Range = Range::closed(THREAD_SHARE_MIN, THREAD_SHARE_MAX, Plain);

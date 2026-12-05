@@ -5,6 +5,7 @@ pub mod dims;
 pub mod outline;
 pub mod pockets;
 pub mod centre;
+pub mod bearing;
 pub mod warnings;
 pub mod mesh;
 pub mod phase;

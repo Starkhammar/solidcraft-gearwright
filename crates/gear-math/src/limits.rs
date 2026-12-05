@@ -44,6 +44,10 @@ pub const DEDENDUM_OVER_ADDENDUM: f64 = 0.1;
 /// Backlash and bore oversize, mm (from 0).
 pub const BACKLASH_MAX: f64 = 1.0;
 pub const BORE_OVERSIZE_MAX: f64 = 1.0;
+/// A ball bearing's fit: how much wider than the bearing its pocket is cut, mm (from 0; the
+/// dialog's default 0.1, a light press fit in a printed pocket, which prints small).
+pub const BEARING_FIT_MAX: f64 = 0.5;
+pub const BEARING_FIT_DEFAULT: f64 = 0.1;
 /// A tooth chamfer stays below this many modules.
 pub const CHAMFER_PER_MODULE: f64 = 0.4;
 /// Spokes or holes of the body.

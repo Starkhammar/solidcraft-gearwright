@@ -1,6 +1,7 @@
 //! Sizes of the centre features that the builder cuts and `GearSpec::validate` checks, so the two
 //! cannot drift apart. Lengths in mm.
 
+use crate::bearing::pocket_diameter;
 use crate::spec::{Bore, SetScrew};
 
 /// Distance from the axis to a corner of a hex bore `across_flats` wide, with the oversize.
@@ -15,6 +16,7 @@ pub fn bore_size(bore: &Bore, oversize: f64) -> f64 {
         Bore::None => 0.0,
         Bore::Round { d } | Bore::D { d, .. } => d,
         Bore::Hex { across_flats } => 2.0 * hex_corner_radius(across_flats, oversize),
+        Bore::Bearing { size, fit, .. } => pocket_diameter(size, fit),
     }
 }
 
@@ -23,7 +25,7 @@ pub fn bore_cut_diameter(bore: &Bore, oversize: f64) -> f64 {
     match *bore {
         Bore::None => 0.0,
         Bore::Round { d } | Bore::D { d, .. } => d + oversize,
-        Bore::Hex { .. } => bore_size(bore, oversize),
+        Bore::Hex { .. } | Bore::Bearing { .. } => bore_size(bore, oversize),
     }
 }
 
@@ -36,6 +38,8 @@ pub fn bore_inner_radius(bore: &Bore, oversize: f64) -> f64 {
         Bore::Round { d } => (d + oversize) / 2.0,
         Bore::D { d, flat_depth } => (d + oversize) / 2.0 - flat_depth,
         Bore::Hex { across_flats } => (across_flats + oversize) / 2.0,
+        // the lip's hole, the narrowest part
+        Bore::Bearing { size, .. } => size.get().lip_hole / 2.0,
     }
 }
 
@@ -50,6 +54,8 @@ pub fn screw_side_wall(bore: &Bore, oversize: f64) -> f64 {
         Bore::Round { d } => (d + oversize) / 2.0,
         Bore::D { d, flat_depth } => (d + oversize) / 2.0 - flat_depth,
         Bore::Hex { across_flats } => hex_corner_radius(across_flats, oversize),
+        // a bearing takes no set screw (`GearSpec::validate`): its pocket's wall
+        Bore::Bearing { .. } => bore_size(bore, oversize) / 2.0,
     }
 }
 

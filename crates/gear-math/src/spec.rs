@@ -1,5 +1,6 @@
 //! Gear specification types and validation. Lengths in mm, angles in degrees.
 
+use crate::bearing::{self, BearingSize};
 use crate::centre::{bore_cut_diameter, bore_size, nut_slot, screw, screw_side_wall};
 use crate::dims::{cyl_dims, ring_outer_radius, ring_virtual};
 use crate::limits::*;
@@ -74,6 +75,9 @@ pub enum Bore {
     Round { d: f64 },
     D { d: f64, flat_depth: f64 },
     Hex { across_flats: f64 },
+    /// One or two ball bearings (`count`) pressed into pockets `fit` wider than their outer ring,
+    /// for a gear that idles on a bolt (`crate::bearing`).
+    Bearing { size: BearingSize, count: u32, fit: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -481,7 +485,8 @@ impl GearSpec {
     fn validate_core_wall(&self, t: &crate::worm::Thread) -> Result<(), SpecError> {
         let bore = &self.centre.bore;
         let oversize = self.print.bore_oversize;
-        if *bore == Bore::None {
+        // a bearing's pocket is judged by `bearing::wall_under_roots` (validate_root_circle)
+        if matches!(bore, Bore::None | Bore::Bearing { .. }) {
             return Ok(());
         }
         let wall = t.rf1 - bore_cut_diameter(bore, oversize) / 2.0;
@@ -581,6 +586,7 @@ impl GearSpec {
             Bore::Round { d } => fields.push(("bore_diameter", d)),
             Bore::D { d, flat_depth } => fields.extend([("bore_diameter", d), ("d_flat_depth", flat_depth)]),
             Bore::Hex { across_flats } => fields.push(("bore_diameter", across_flats)),
+            Bore::Bearing { fit, .. } => fields.push(("bearing_fit", fit)),
         }
         if let Some((width, depth)) = c.keyway {
             fields.extend([("keyway_width", width), ("keyway_depth", depth)]);
@@ -687,6 +693,9 @@ impl GearSpec {
     // `!(x > y)` is meant: it also catches NaN.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn bore_refusal(&self) -> SpecError {
+        if let Bore::Bearing { size, fit, .. } = self.centre.bore {
+            return self.bearing_refusal(size, fit).unwrap_or_else(|| self.bearing_refusal(size, 0.0).expect("refused at no fit"));
+        }
         let oversize = self.print.bore_oversize;
         let (cut, why) = if self.gear_type == GearType::Worm {
             let wall = format!(" (a core wall of at least {WORM_CORE_WALL_MIN} mm under the thread)");
@@ -697,7 +706,7 @@ impl GearSpec {
         let (given, across) = match self.centre.bore {
             Bore::Hex { across_flats } => (across_flats, cut * 3f64.sqrt() / 2.0 - oversize),
             Bore::Round { d } | Bore::D { d, .. } => (d, cut - oversize),
-            Bore::None => (0.0, cut - oversize),
+            Bore::None | Bore::Bearing { .. } => (0.0, cut - oversize),
         };
         let largest = bound(across, false);
         if !(largest > 0.0) {
@@ -706,6 +715,36 @@ impl GearSpec {
         let flats = if matches!(self.centre.bore, Bore::Hex { .. }) { " across the flats" } else { "" };
         let whose = if given > 0.0 { " for this gear" } else { "" };
         Range::new(End::Excl(0.0), End::Incl(largest), Unit::Mm).refusal("bore_diameter", given, whose, &format!("{flats}{why}"))
+    }
+
+    /// The refusal of a bearing of `size` with `fit` that leaves too little under the roots
+    /// (`bearing::wall_under_roots`): on Bearing when it does not fit at all, else on Bearing fit
+    /// with the fit's range. `None` when it fits.
+    fn bearing_refusal(&self, size: BearingSize, fit: f64) -> Option<SpecError> {
+        if let Err(e) = bearing::size_fits(self, size) {
+            return Some(e);
+        }
+        let range = bearing::fit_range(self, size)?;
+        if range.contains(fit) {
+            return None;
+        }
+        let End::Incl(most) = range.high else { unreachable!("a closed range") };
+        let (whose, why) = if most < crate::limits::BEARING_FIT_MAX {
+            let wall = ranges::number(bearing::wall_under_roots(self));
+            (format!(" for a {} bearing in this gear", size.code()), format!(" ({wall} mm of the gear round the pocket under the roots)"))
+        } else {
+            (String::new(), String::new())
+        };
+        Some(range.refusal("bearing_fit", fit, &whose, &why))
+    }
+
+    /// The least hub diameter round the bore: more than the bore + `HUB_OVER_BORE`, or round a
+    /// bearing's pocket at least `bearing::POCKET_WALL_MIN` on each side.
+    fn least_hub(&self) -> End {
+        match self.centre.bore {
+            Bore::Bearing { size, fit, .. } => End::Incl(bearing::least_hub_diameter(size, fit)),
+            _ => End::Excl(self.bore_size() + HUB_OVER_BORE),
+        }
     }
 
     /// The refusal of a keyway `depth` deep in a round bore of `d` outside its range: above 0,
@@ -741,16 +780,27 @@ impl GearSpec {
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn hub_refusal(&self, hub_d: f64) -> SpecError {
         let root_d = 2.0 * cyl_dims(self).root_r;
-        if !(bound(self.bore_size() + HUB_OVER_BORE, true) < bound(root_d, false)) {
+        let least = match self.least_hub() {
+            End::Incl(x) => End::Incl(bound(x, true)),
+            End::Excl(x) => End::Excl(bound(x, true)),
+            End::Open => End::Open,
+        };
+        let round = match self.centre.bore {
+            Bore::Bearing { .. } => format!("the bearing's pocket + {} mm", ranges::number(2.0 * bearing::POCKET_WALL_MIN)),
+            _ => format!("the bore + {HUB_OVER_BORE} mm"),
+        };
+        let (End::Incl(low) | End::Excl(low)) = least else { unreachable!("the least hub is bounded") };
+        if !(low < bound(root_d, false)) {
             let reason = format!(
-                "this gear has no room for a hub round its bore (more than the bore + {HUB_OVER_BORE} mm, at most the root \
+                "this gear has no room for a hub round its bore (more than {round}, at most the root \
                  diameter of {} mm): use a smaller bore or no hub",
                 ranges::number(bound(root_d, false))
             );
             return SpecError { field: "hub_diameter", reason };
         }
-        let range = Range::new(End::Excl(bound(self.bore_size() + HUB_OVER_BORE, true)), End::Incl(bound(root_d, false)), Unit::Mm);
-        let why = format!(" (more than the bore + {HUB_OVER_BORE} mm, at most the root diameter)");
+        let range = Range::new(least, End::Incl(bound(root_d, false)), Unit::Mm);
+        let at = if matches!(least, End::Incl(_)) { "at least" } else { "more than" };
+        let why = format!(" ({at} {round}, at most the root diameter)");
         range.refusal("hub_diameter", hub_d, " for this gear", &why)
     }
 
@@ -796,14 +846,21 @@ impl GearSpec {
         let c = &self.centre;
         let root_r = cyl_dims(self).root_r;
         let bore_size = self.bore_size();
+        // A bearing's pocket leaves the wall `bearing::wall_under_roots` (a worm's too).
+        if let Bore::Bearing { size, fit, .. } = c.bore {
+            if let Some(e) = self.bearing_refusal(size, fit) {
+                return Err(e);
+            }
+        }
         // A worm's bore has its own rule, the core wall (`validate_core_wall`).
         if c.bore != Bore::None
+            && !matches!(c.bore, Bore::Bearing { .. })
             && self.gear_type != GearType::Worm
             && bore_cut_diameter(&c.bore, self.print.bore_oversize) > 2.0 * root_r - 2.0 * self.module
         {
             return Err(self.bore_refusal());
         }
-        if let Some((hub_d, _)) = c.hub {
+        if let Some((hub_d, _)) = bearing::built_hub(self) {
             if hub_d > 2.0 * root_r {
                 return Err(self.hub_refusal(hub_d));
             }
@@ -826,8 +883,9 @@ impl GearSpec {
         }
         if let BodyStyle::Spokes { count } | BodyStyle::Holes { count } = c.body {
             ranges::BODY_COUNT.check("body_count", f64::from(count), "", "")?;
-            let inner_r = c.hub.map_or(bore_size / 2.0, |(hub_d, _)| hub_d / 2.0);
-            let hub_d = c.hub.map_or(0.0, |(d, _)| d);
+            let hub = bearing::built_hub(self);
+            let inner_r = hub.map_or(bore_size / 2.0, |(hub_d, _)| hub_d / 2.0);
+            let hub_d = hub.map_or(0.0, |(d, _)| d);
             let (r_in, r_out) = pocket_radii(bore_size, hub_d, root_r, c.rim_thickness);
             let clear = root_r - c.rim_thickness >= inner_r + POCKET_CLEARANCE;
             if !(c.rim_thickness >= self.module && clear && r_out - r_in >= MIN_RING_WIDTH) {
@@ -875,12 +933,45 @@ impl GearSpec {
         Ok(())
     }
 
+    /// The rules of a bearing bore that need no root circle: the types that take one, one or two
+    /// bearings, the fit's own range, no set screw, and two only where they fit the length.
+    // `!(x >= y)` is meant: it also refuses NaN.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    fn validate_bearing(&self, size: BearingSize, count: u32, fit: f64) -> Result<(), SpecError> {
+        bearing::type_takes_bearing(&self.gear_type)?;
+        if !(1..=2).contains(&count) {
+            return err("bearing_count", "Bearings must be one or two");
+        }
+        if !ranges::BEARING_FIT.contains(fit) {
+            // with this gear's own range where the room under its roots narrows it
+            return Err(self.bearing_refusal(size, fit).unwrap_or_else(|| ranges::BEARING_FIT.refusal("bearing_fit", fit, "", "")));
+        }
+        if self.centre.set_screw != SetScrew::None {
+            return err("set_screw", "a gear on a ball bearing turns on its bolt: it takes no set screw");
+        }
+        if count == 2 && !bearing::two_fit(self, size) {
+            return err(
+                "bearing_count",
+                format!(
+                    "two {} bearings need the gear and its hub at least {} mm long (this one is {} mm): choose one bearing, or a wider gear or a higher hub",
+                    size.code(),
+                    ranges::number(bearing::two_length(size)),
+                    ranges::number(bearing::length(self))
+                ),
+            );
+        }
+        Ok(())
+    }
+
     // `!(x > 0.0)` is meant: it also refuses NaN.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn validate_centre(&self) -> Result<(), SpecError> {
         let c = &self.centre;
+        if let Bore::Bearing { size, count, fit } = c.bore {
+            self.validate_bearing(size, count, fit)?;
+        }
         let given_size = match c.bore {
-            Bore::None => None,
+            Bore::None | Bore::Bearing { .. } => None,
             Bore::Round { d } | Bore::D { d, .. } => Some(d),
             Bore::Hex { across_flats } => Some(across_flats),
         };
@@ -906,8 +997,12 @@ impl GearSpec {
             }
         }
         let bore_size = self.bore_size();
-        if let Some((hub_d, hub_h)) = c.hub {
-            if !(hub_d > bore_size + HUB_OVER_BORE) {
+        if let Some((hub_d, hub_h)) = bearing::built_hub(self) {
+            let enough = match self.least_hub() {
+                End::Incl(least) => hub_d >= least - ROUNDING,
+                _ => hub_d > bore_size + HUB_OVER_BORE,
+            };
+            if !enough {
                 return Err(self.hub_refusal(hub_d));
             }
             ranges::ABOVE_ZERO.check("hub_height", hub_h, "", "")?;
