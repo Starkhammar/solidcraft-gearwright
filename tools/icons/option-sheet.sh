@@ -12,7 +12,7 @@ tmp=$out/option-sheet-parts
 rm -rf "$tmp"
 mkdir -p "$tmp"
 [ $# -gt 0 ] || set -- "gears/icons=gears/icons"
-names="spur helical herringbone double-helical worm-wheel ring rack worm mesh crossed shaft worm-drive same"
+names="spur helical herringbone double-helical worm-wheel ring rack worm mesh crossed shaft worm-drive same bearing"
 font=/System/Library/Fonts/Helvetica.ttc
 label() {   # label TEXT WIDTH HEIGHT OUT
     magick -size "$2x$3" xc:'#ffffff' -font $font -pointsize 20 -fill '#34465b' -gravity center \

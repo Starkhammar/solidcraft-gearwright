@@ -1,5 +1,5 @@
 """The pictures of a dialog's options (the gear types of Create and Mate, Mate's relations, Mate's
-"Same as the picked gear"). SolidCraft draws an option's picture in one flat colour at about 22 px
+"Same as the picked gear", Bore's "Ball bearing"). SolidCraft draws an option's picture in one flat colour at about 22 px
 (seen in the app, SolidCraft 0.53.0), so a shaded icon reads there as a blob: these pictures are
 one colour, all their detail in the outline and in transparent gaps, never one colour beside
 another.
@@ -24,7 +24,7 @@ N = 64 * RES
 FIT = 57.0                              # the picture fills 57 of the 64 units, as svg() fits it
 INK = I.OUT                             # the one colour (the app paints its own over it)
 OPTIONS = ["spur", "helical", "herringbone", "double-helical", "ring", "rack", "worm", "worm-wheel",
-           "mesh", "crossed", "shaft", "worm-drive", "same"]
+           "mesh", "crossed", "shaft", "worm-drive", "same", "bearing"]
 
 
 # ---------------------------------------------------------------- the grid
@@ -331,6 +331,20 @@ def picture(name):
             pic.layer(GAP_B)
         face(pic, flat, outline_of(d), d["height"], FRONT, d["bore"])
         return pic.svg("Same as the picked gear" if name == "same" else "Spur gear")
+    if name == "bearing":
+        # a ball bearing seen along its axis, a 608's proportions (8 x 22): the outer ring, seven
+        # balls each parted from the rings by a gap, the inner ring round the bolt's hole
+        def circle(r, cx=0.0, cy=0.0, n=180):
+            return [(cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+        pic = Picture()
+        pic.layer()
+        pic.poly([circle(11.0), circle(8.6)])
+        pic.poly([circle(6.1), circle(4.0)])
+        pic.layer(GAP_B / 3)
+        for k in range(7):
+            a = math.pi / 2 + 2 * math.pi * k / 7
+            pic.poly([circle(1.75, 7.35 * math.cos(a), 7.35 * math.sin(a), 48)])
+        return pic.svg("Ball bearing")
     pic = Picture({"mesh": 35.0, "crossed": 40.0}.get(name, 0.0))
     pic.layer()
     if name in ("ring", "rack"):
