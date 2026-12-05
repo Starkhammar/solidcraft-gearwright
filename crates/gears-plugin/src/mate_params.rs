@@ -170,6 +170,8 @@ pub fn parse_mate(params: &Value) -> Result<MateParams, SpecError> {
 
     let (centre, bore_same) = read_centre(&r, true)?;
     let bore_oversize = r.number("bore_oversize", 0.2)?;
+    // a bearing's pocket has its own fit: the dialog hides the oversize
+    let bore_oversize = if matches!(centre.bore, gear_math::spec::Bore::Bearing { .. }) { 0.2 } else { bore_oversize };
     let tooth_chamfer = r.number("tooth_chamfer", 0.0)?;
     let root_fillet = r.boolean("root_fillet", true)?;
     let ring_rim = r.number("ring_rim", 5.0)?;
@@ -393,7 +395,8 @@ mod tests {
         }
         // ring_rim (stage 2b Task 7), rack_height (Task 8); wheel_kind, starts and worm_length
         // (the worm drive: a picked worm's wheel, a picked wheel's worm)
-        assert_eq!(shared, 36);
+        // bearing, bearing_count and bearing_fit (0.5.0, the ball-bearing bore)
+        assert_eq!(shared, 39);
         // The deliberate option lists are create's with "same" first. Only the manual page an
         // option names may differ: mate's ring partner is a ring round the picked pinion, so it
         // names "Pinion in a ring gear" where create's ring names "Ring gear" (manifest.rs pins both);

@@ -8,8 +8,13 @@
 
 use crate::frame::Axis;
 use gear_math::spec::{BodyStyle, Bore, Centre, Form, GearSpec, GearType, Hand, Print, SetScrew, ShiftMode, SpecError, WheelKind};
+use gear_math::bearing::BearingSize;
+use gear_math::limits::BEARING_FIT_DEFAULT;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// The dialogs' bearing: the common 608 (skateboard) bearing.
+pub(crate) const BEARING_DEFAULT: BearingSize = BearingSize::B608;
 
 /// Where the gear sits: the centre of its face and the direction of its axis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -88,10 +93,13 @@ impl Reader<'_> {
 /// gear's.
 pub(crate) fn read_centre(r: &Reader, allow_same: bool) -> Result<(Centre, bool), SpecError> {
     let options: &[&'static str] =
-        if allow_same { &["same", "none", "round", "d", "hex"] } else { &["none", "round", "d", "hex"] };
+        if allow_same { &["same", "none", "round", "d", "hex", "bearing"] } else { &["none", "round", "d", "hex", "bearing"] };
     let bore_type = r.choice("bore_type", if allow_same { "same" } else { "round" }, options)?;
     let bore_diameter = r.number("bore_diameter", 5.0)?;
     let d_flat_depth = r.number("d_flat_depth", 0.5)?;
+    let bearing = r.choice("bearing", BEARING_DEFAULT.code(), &BearingSize::ALL.map(BearingSize::code))?;
+    let bearing_count = r.choice("bearing_count", "one", &["one", "two"])?;
+    let bearing_fit = r.number("bearing_fit", BEARING_FIT_DEFAULT)?;
     let keyway = r.boolean("keyway", false)?;
     let keyway_width = r.number("keyway_width", 2.0)?;
     let keyway_depth = r.number("keyway_depth", 1.0)?;
@@ -109,6 +117,11 @@ pub(crate) fn read_centre(r: &Reader, allow_same: bool) -> Result<(Centre, bool)
             "round" => Bore::Round { d: bore_diameter },
             "d" => Bore::D { d: bore_diameter, flat_depth: d_flat_depth },
             "hex" => Bore::Hex { across_flats: bore_diameter },
+            "bearing" => Bore::Bearing {
+                size: BearingSize::from_code(bearing).expect("a choice of the codes"),
+                count: if bearing_count == "two" { 2 } else { 1 },
+                fit: bearing_fit,
+            },
             _ => Bore::None,
         },
         keyway: (bore_type == "round" && keyway).then_some((keyway_width, keyway_depth)),
@@ -209,6 +222,8 @@ pub fn read_create(params: &Value) -> Result<CreateParams, SpecError> {
 
     let backlash = r.number("backlash", 0.1)?;
     let bore_oversize = r.number("bore_oversize", BORE_OVERSIZE_DEFAULT)?;
+    // a bearing's pocket has its own fit: the dialog hides the oversize
+    let bore_oversize = if matches!(centre.bore, Bore::Bearing { .. }) { BORE_OVERSIZE_DEFAULT } else { bore_oversize };
     let tooth_chamfer = r.number("tooth_chamfer", 0.0)?;
     let root_fillet = r.boolean("root_fillet", true)?;
 
@@ -406,7 +421,9 @@ pub fn to_params(spec: &GearSpec, placement: &Placement, gear_id: Option<&str>) 
         }
 
         put("backlash", spec.print.backlash.into());
-        put("bore_oversize", spec.print.bore_oversize.into());
+        if !matches!(c.bore, Bore::Bearing { .. }) {
+            put("bore_oversize", spec.print.bore_oversize.into());
+        }
         if spec.gear_type == GearType::Spur {
             put("tooth_chamfer", spec.print.tooth_chamfer.into());
         }
@@ -442,6 +459,12 @@ fn put_centre(put: &mut impl FnMut(&str, Value), c: &Centre) {
             put("bore_type", "hex".into());
             put("bore_diameter", across_flats.into());
         }
+        Bore::Bearing { size, count, fit } => {
+            put("bore_type", "bearing".into());
+            put("bearing", size.code().into());
+            put("bearing_count", if count >= 2 { "two" } else { "one" }.into());
+            put("bearing_fit", fit.into());
+        }
     }
     if let Some((width, depth)) = c.keyway {
         put("keyway_width", width.into());
@@ -456,7 +479,10 @@ fn put_centre(put: &mut impl FnMut(&str, Value), c: &Centre) {
             SetScrew::M3 => "M3",
             SetScrew::M4 => "M4",
         };
-        put("set_screw", screw.into());
+        // a gear on a bearing shows no set screw
+        if !matches!(c.bore, Bore::Bearing { .. }) {
+            put("set_screw", screw.into());
+        }
         if c.set_screw != SetScrew::None {
             put("nut_trap", c.nut_trap.into());
         }
@@ -496,7 +522,9 @@ fn worm_params(spec: &GearSpec, placement: &Placement, gear_id: Option<&str>) ->
     put("dedendum", spec.dedendum.into());
     put("backlash", spec.print.backlash.into());
     put_centre(&mut put, &spec.centre);
-    put("bore_oversize", spec.print.bore_oversize.into());
+    if !matches!(spec.centre.bore, Bore::Bearing { .. }) {
+        put("bore_oversize", spec.print.bore_oversize.into());
+    }
     let [x, y, z] = placement.origin;
     put("pos_x", x.into());
     put("pos_y", y.into());
@@ -1200,5 +1228,28 @@ pub(crate) mod tests {
         let p = Placement { origin: [1.0, 2.0, 3.0], axis: Axis::Y };
         let back: Placement = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(back, p);
+    }
+
+    /// A bearing bore reads and writes back: its size, count and fit; no oversize or set screw
+    /// key (the dialog hides them), the oversize then the default.
+    #[test]
+    fn a_bearing_bore_round_trips() {
+        use gear_math::bearing::BearingSize;
+        let p = parse(json!({"bore_type": "bearing", "bearing": "625", "bearing_count": "two", "bearing_fit": 0.15, "face_width": 12, "bore_oversize": 0.4})).unwrap();
+        assert_eq!(p.spec.centre.bore, Bore::Bearing { size: BearingSize::B625, count: 2, fit: 0.15 });
+        assert_eq!(p.spec.print.bore_oversize, 0.2);
+        let back = to_params(&p.spec, &p.placement, None);
+        assert_eq!((back["bearing"].clone(), back["bearing_count"].clone(), back["bearing_fit"].clone()), (json!("625"), json!("two"), json!(0.15)));
+        assert!(back.get("bore_oversize").is_none() && back.get("bore_diameter").is_none(), "{back}");
+        assert_eq!(parse(back).unwrap(), p);
+        // the defaults: one 608 at 0.1
+        let d = parse(json!({"bore_type": "bearing"})).unwrap();
+        assert_eq!(d.spec.centre.bore, Bore::Bearing { size: BearingSize::B608, count: 1, fit: 0.1 });
+        bad(json!({"bore_type": "bearing", "bearing": "609"}), "bearing");
+        bad(json!({"bore_type": "bearing", "bearing_count": "three"}), "bearing_count");
+        bad(json!({"bore_type": "bearing", "bearing_fit": "tight"}), "bearing_fit");
+        // with a hub, no set screw key
+        let h = parse(json!({"bore_type": "bearing", "hub": true, "hub_diameter": 26})).unwrap();
+        assert!(to_params(&h.spec, &h.placement, None).get("set_screw").is_none());
     }
 }
