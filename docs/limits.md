@@ -35,6 +35,7 @@ The plugin refuses to build, and tells you which field to change, when the follo
 - a helical, herringbone or double helical gear is so wide that its teeth would twist more than 4 turns;
 - a double helical gear's groove is under 0.5 mm, or leaves a tooth row under 1 mm wide;
 - the gear would be more than 2000 mm across (a ring: on `module` when its teeth alone are too large, on `ring_rim` when the rim makes it so), or a rack longer than 2000 mm (`teeth` × pitch);
+- a ball bearing does not fit: its pocket leaves less than 1 module or 1.2 mm under the roots, two bearings need the gear and its hub at least two widths and 1 mm long, a worm takes none, the fit is outside 0 to 0.5 mm or leaves too little under the roots, a hub round it is under the pocket + 2.4 mm across, or a set screw is asked for with it;
 - the bore, hub, keyway, set screw or nut trap does not fit (see the limits column of [Parameters](usage.md#parameters));
 - the spokes or holes do not fit: the rim is thinner than one module, the ring for the pockets is under 2 mm wide, the holes would be under 2 mm across, or the spokes would overlap next to the hub or bore. Use fewer, or a thinner rim;
 - a rebuild of a linked gear would break its mesh or shaft (see [Editing linked gears](usage.md#editing-linked-gears)), or a gear it is linked to, or one on its shaft, cannot be found in the design;

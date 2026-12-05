@@ -44,19 +44,22 @@ The tables below are generated from the manifest (`gears/plugin.json`). "Safe al
 | | `starts`, `worm_diameter`, `thread_share` | `type` is `worm` or `worm_wheel` | no |
 | | `worm_length` | `type` is `worm` | no |
 | | `wheel_kind` | `type` is `worm_wheel` | no |
-| | `bore_type`, `hub`, `bore_oversize` | `type` is not `ring` or `rack` | yes |
+| | `bore_type`, `hub` | `type` is not `ring` or `rack` | yes |
+| | `bore_oversize` | `type` is not `ring` or `rack`, and `bore_type` is not `bearing` | yes |
 | | `profile_shift_mode`, `body_style` | `type` is not `ring`, `rack`, `worm` or `worm_wheel` | yes |
 | | `root_fillet` | `type` is not `ring`, `rack`, `worm` or `worm_wheel`, or `type` is `worm_wheel` and `wheel_kind` is `plain` | yes |
 | | `tooth_chamfer` | `type` is not `helical`, `herringbone`, `double_helical`, `ring`, `rack`, `worm` or `worm_wheel` | yes |
 | `wheel_kind` (needs `type`) | `root_fillet` | see `type` | yes |
 | `form` (needs `type`) | `helix_angle`, `hand` | see `type` | no |
 | `profile_shift_mode` | `profile_shift` | `profile_shift_mode` is `manual` | no |
-| `bore_type` | `bore_diameter` | `bore_type` is not `none` (and `type` is not `ring` or `rack`) | yes |
+| `bore_type` | `bore_diameter` | `bore_type` is not `none` or `bearing` (and `type` is not `ring` or `rack`) | yes |
 | | `d_flat_depth` | `bore_type` is `d` | no |
-| | `keyway` | `bore_type` is not `none`, `d` or `hex` (and `type` is not `ring` or `rack`) | yes |
+| | `keyway` | `bore_type` is not `none`, `d`, `hex` or `bearing` (and `type` is not `ring` or `rack`) | yes |
+| | `bearing`, `bearing_count`, `bearing_fit` | `bore_type` is `bearing` (and `type` is not `ring` or `rack`) | no |
 | `keyway` | `keyway_width`, `keyway_depth` | `keyway` is `true` | no |
-| `hub` | `hub_diameter`, `hub_height`, `set_screw` | `hub` is `true` | no |
-| `set_screw` (needs `hub`) | `nut_trap` | `set_screw` is `M3` or `M4` | no |
+| `hub` | `hub_diameter`, `hub_height` | `hub` is `true` | no |
+| | `set_screw` | `hub` is `true` and `bore_type` is not `bearing` | no |
+| `set_screw` (needs `hub`) | `nut_trap` | `set_screw` is `M3` or `M4` (and `bore_type` is not `bearing`) | no |
 | `body_style` | `body_count`, `rim_thickness`, `web_thickness` | `body_style` is `spokes` or `holes` | no |
 
 **Mate Gear**
@@ -141,6 +144,20 @@ The default worm has a lead (how far its thread advances in one turn) of 6.283 m
 
 **A worm wheel in Edit Gear.** A worm wheel made by Mate Gear is edited like any gear: its Edit form shows its teeth, width, `wheel_kind`, centre and print settings; its starts, pitch diameter and thread share are its worm's, and they are greyed with what the pair shares (type, module, pressure angle, hand, heights, backlash): edit the worm, and the wheel is made for it again. `wheel_kind` offers `strong` only when its worm has 1 start. What an edit of a worm or its wheel moves is in "Editing linked gears", under "A worm pair follows too".
 
+### Ball bearings
+
+Since 0.5.0 Bore offers **Ball bearing**: the gear gets a pocket that a standard ball bearing presses into, and turns on a bolt through the bearing instead of on a shaft. Choose the bearing by the name it is sold under (`bearing`): 623 (3 × 10 × 4 mm), 624 (4 × 13 × 5), MR105 (5 × 10 × 4), 625 (5 × 16 × 5), 626 (6 × 19 × 6), 688 (8 × 16 × 5), 608 (8 × 22 × 7, the skateboard bearing), 6000 (10 × 26 × 8) or 6001 (12 × 28 × 8); bore × outer diameter × width. The dialog offers only the bearings whose pocket leaves at least 1 module and 1.2 mm of the gear under the tooth roots; the others are left out, and the field's hint says why.
+
+- **One bearing** sits centred under the teeth. Its pocket opens from the lower face, so it is pressed in from below, and a lip at least 0.8 mm thick holds it from above. The lip's hole is the largest shoulder diameter the bearing makers give for the bearing (SKF's Da max), so the lip clears the inner ring and touches only the outer ring.
+- **Two bearings** (`bearing_count: two`), one pressed in from each face, flush with it, with a lip of at least 1 mm between them. Offered when the gear with its hub is at least two bearing widths and 1 mm long.
+- **A gear thinner than its bearing** gets a hub on its upper face by itself: high enough for the bearing and a 1.2 mm lip, as wide as the pocket and 1 module (at least 1.2 mm) round it. The reply says so (`hub_grown`). A hub you asked for is kept when it is large enough, and grown in height when it is not; it must be at least the pocket + 2.4 mm across.
+- **The fit** (`bearing_fit`, 0.1 mm by default) is how much wider the pocket is cut than the bearing: 0.1 is a light press fit on a 0.4 mm nozzle. Up to 0.5, and never so much that the wall under the roots gets thinner than the rule above; the refusal gives the range for the gear and bearing (`Bearing fit 0.2 mm is too large for a 623 bearing in this gear: use 0 to 0.1 mm ...`).
+- **No set screw, no oversize, no keyway**: the gear turns on its bolt. Set screw and nut trap are hidden and refused with a bearing.
+- **Not in a worm** (it is turned by its shaft); a worm wheel, plain or strong, and every other gear with a bore takes one.
+- **The reply names what to buy** (`bearing` warning): the bearing or bearings, the bolt (the bearing's bore: M3 to M12), and a washer on each side against the inner ring, no wider than the inner ring's shoulder and, for one bearing, thicker than the recess in front of it, so that the inner ring and not the gear rubs the frame.
+
+The bore's own size rules (1 module under the roots) still apply to the pocket. A gear on bearings meshes, mates, edits and lists as any other; Edit Gear can switch a gear between a bearing and any other bore.
+
 ## Mate Gear
 
 Pick a gear made by Gearwright (or give its `gear_id`), choose how the new gear relates to it, and run. Mate Gear builds the partner in its own component, places it, and links it to the picked gear. Driving the picked gear's joint (`g1 Axis`) then turns the partner too.
@@ -222,7 +239,8 @@ Lengths are in mm, angles in degrees. "Applies when" says which field must be se
 | `module`, `pressure_angle`, `profile_shift_mode`, `addendum`, `dedendum`, `backlash` | As create | as create | as create | `relation` is `same_shaft` |
 | `groove_width` | As create | 3 | as create | `relation` is `same_shaft` and `type` is `double_helical` |
 | `profile_shift` | As create | 0 | as create | `profile_shift_mode` is `manual` (on the same shaft) |
-| `bore_type` | `same` (the picked gear's bore and keyway), `none`, `round`, `d`, `hex` | `same` | as create | `type` is not `ring` or `rack` |
+| `bore_type` | `same` (the picked gear's bore and keyway), `none`, `round`, `d`, `hex`, `bearing` | `same` | as create; `bearing` not for a worm made for a picked wheel | `type` is not `ring` or `rack` |
+| `bearing`, `bearing_count`, `bearing_fit` | As create; the dialog offers the bearings that fit the partner as far as it can tell before it is built | `608`, `one`, 0.1 | as create | `bore_type` is `bearing` |
 | `bore_diameter`, `d_flat_depth`, `keyway`, `keyway_width`, `keyway_depth` | As create | as create | as create | `bore_type` is a bore of its own, as create |
 | `hub`, `hub_diameter`, `hub_height`, `set_screw`, `nut_trap`, `body_style`, `body_count`, `rim_thickness`, `web_thickness` | As create (the partner's own; not copied) | as create | as create | as create |
 | `bore_oversize`, `root_fillet` | As create | 0.2, on | as create | `type` is not `ring` or `rack` |
@@ -386,23 +404,26 @@ The Create Gear fields. Lengths are in mm, angles in degrees. "Applies when" say
 | `dedendum` | Tooth depth below the pitch circle, in modules | 1.25 | at least the addendum + 0.1, at most 2; the root circle must stay outside the centre, and the tooth spaces must not close above it | always |
 | `ring_rim` | A ring gear's rim outside its tooth roots, mm | 5 | at least one module; the ring at most 2000 mm across | `type` is `ring` |
 | `rack_height` | A rack's whole height from its tooth tips to its back, mm | 12 | at least the tooth depth (addendum + dedendum) × module + 1 mm | `type` is `rack` |
-| `bore_type` | `none`, `round`, `d` (D shaft) or `hex` | `round` | | `type` is not `ring` or `rack` |
+| `bore_type` | `none`, `round`, `d` (D shaft), `hex` or `bearing` (a ball bearing pressed in; see [Ball bearings](#ball-bearings)) | `round` | `bearing`: not in a worm | `type` is not `ring` or `rack` |
+| `bearing` | The ball bearing: `623`, `624`, `MR105`, `625`, `626`, `688`, `608`, `6000` or `6001` | `608` | its pocket (outer diameter + `bearing_fit`) must leave at least 1 module and 1.2 mm of the gear under the roots (a worm wheel: as its plain wheel) | `bore_type` is `bearing` |
+| `bearing_count` | `one` (centred under the teeth) or `two` (one from each face) | `one` | `two`: the gear with its hub at least two bearing widths + 1 mm long | `bore_type` is `bearing` |
+| `bearing_fit` | How much wider the pocket is cut than the bearing, mm | 0.1 | 0 to 0.5, and the pocket within the room under the roots | `bore_type` is `bearing` |
 | `bore_diameter` | Bore size (across flats for hex), mm | 5 | above 0; the bore plus `bore_oversize` must leave at least 1 module of material below the root circle (a worm: a core wall of at least 2 mm under its thread's root). A hex bore counts by its corners (across flats + oversize, times 2/√3) in this and every other size rule | `bore_type` is not `none` |
 | `d_flat_depth` | Depth of the flat on a D bore, mm | 0.5 | above 0, below half the bore diameter | `bore_type` is `d` |
 | `keyway` | Cut a keyway | off | | `bore_type` is `round` |
 | `keyway_width` | Keyway width, mm | 2 | above 0, below the bore diameter | `keyway` is on |
 | `keyway_depth` | Keyway depth, mm | 1 | above 0; the keyway must end at least 1 mm inside the hub, or without a hub at least 1 module below the root circle | `keyway` is on |
 | `hub` | Add a hub on one side | off | | `type` is not `ring` or `rack` |
-| `hub_diameter` | Hub diameter, mm | 12 | more than bore + 2 mm; at most the root diameter | `hub` is on |
+| `hub_diameter` | Hub diameter, mm | 12 | more than bore + 2 mm (a bearing: at least its pocket + 2.4 mm); at most the root diameter | `hub` is on |
 | `hub_height` | Hub height above the gear, mm | 6 | above 0 | `hub` is on |
-| `set_screw` | `none`, `M3` or `M4` radial hole through the hub | `none` | hub at least screw diameter + 3 mm high | `hub` is on |
+| `set_screw` | `none`, `M3` or `M4` radial hole through the hub | `none` | hub at least screw diameter + 3 mm high; none with a bearing | `hub` is on |
 | `nut_trap` | Add a nut pocket for the set screw | off | hub wall at least nut thickness + 2 mm, and the nut's slot must stay inside the hub (a wider hub) | `set_screw` is `M3` or `M4` |
 | `body_style` | `solid`, `spokes` or `holes` | `solid` | | `type` is not `ring`, `rack`, `worm` or `worm_wheel` |
 | `body_count` | Number of spokes or holes | 5 | 3 to 12 | `body_style` is `spokes` or `holes` |
 | `rim_thickness` | Rim width outside the pockets, mm | 3 | at least 1 module; leaves at least 3 mm to the hub or bore, and a ring at least 2 mm wide for the pockets | `body_style` is `spokes` or `holes` |
 | `web_thickness` | Solid web left under the pockets, mm (0 = open) | 0 | at least 0, below the face width | `body_style` is `spokes` or `holes` |
 | `backlash` | Print clearance per mesh, mm; each gear's teeth lose half (a ring's spaces are widened by half, a rack's teeth thinned by half) | 0.1 | 0 to 1; a ring pair needs at least four times the ring's flank fit | always |
-| `bore_oversize` | Extra bore diameter so a shaft fits a printed hole, mm | 0.2 | 0 to 1 | `type` is not `ring` or `rack` |
+| `bore_oversize` | Extra bore diameter so a shaft fits a printed hole, mm | 0.2 | 0 to 1 | `type` is not `ring` or `rack`, and `bore_type` is not `bearing` (a bearing has `bearing_fit`) |
 | `tooth_chamfer` | Chamfer on the tooth ends, mm | 0 | at least 0, below 0.4 module and below half the face width | `type` is `spur` |
 | `root_fillet` | Round the tooth roots | on | | `type` is not `ring`, `rack`, `worm` or `worm_wheel` (they have none), or a `plain` worm wheel |
 | `pos_x`, `pos_y`, `pos_z` | Gear centre, mm | 0 | | always (ignored by a rebuild) |
