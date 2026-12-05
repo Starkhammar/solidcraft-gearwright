@@ -621,7 +621,7 @@ impl GearSpec {
             if thickest < self.module {
                 let reason = format!(
                     "a rim of at least one module ({} mm) takes the ring past {MAX_TIP_DIAMETER} mm across: use a smaller module or fewer teeth",
-                    ranges::number(self.module)
+                    ranges::number(bound(self.module, true))
                 );
                 return err("ring_rim", reason);
             }
@@ -730,7 +730,7 @@ impl GearSpec {
         }
         let End::Incl(most) = range.high else { unreachable!("a closed range") };
         let (whose, why) = if most < crate::limits::BEARING_FIT_MAX {
-            let wall = ranges::number(bearing::wall_under_roots(self));
+            let wall = bearing::wall_words(self);
             (format!(" for a {} bearing in this gear", size.code()), format!(" ({wall} mm of the gear round the pocket under the roots)"))
         } else {
             (String::new(), String::new())
@@ -896,7 +896,7 @@ impl GearSpec {
                     let reason = format!(
                         "this gear has no room for spokes or holes inside a rim of at least one module ({} mm): \
                          use a solid body, a smaller hub or bore, or more teeth",
-                        ranges::number(self.module)
+                        ranges::number(bound(self.module, true))
                     );
                     return err("rim_thickness", reason);
                 }
@@ -956,7 +956,7 @@ impl GearSpec {
                     "two {} bearings need the gear and its hub at least {} mm long (this one is {} mm): choose one bearing, or a wider gear or a higher hub",
                     size.code(),
                     ranges::number(bearing::two_length(size)),
-                    ranges::number(bearing::length(self))
+                    ranges::number((bearing::length(self) * 100.0).round() / 100.0)
                 ),
             );
         }

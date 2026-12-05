@@ -1,5 +1,5 @@
 {
-  "description": "Ball bearing (0.5.0): the spur-teeth gear m2 z20 10 wide (V0 = 12261.057, centre-hub-bore.json) on one 608 (8 x 22 x 7), fit 0.1: centred under the teeth (1.5 to 8.5), its pocket 22.1 across from the lower face to 8.5, the lip from 8.5 to 10 with the 608's Da max of 20 mm (SKF) as its hole: V0 - pi 11.05^2 8.5 - pi 10^2 1.5 = 8529.249. The reply names the bearing, the bolt and the washer.",
+  "description": "Ball bearing (0.5.0): the spur-teeth gear m2 z20 10 wide (V0 = 12261.057, centre-hub-bore.json) on one 608 (8 x 22 x 7), fit 0.1: centred under the teeth (1.5 to 8.5), its pocket 22.1 across from the lower face to 8.5, the lip from 8.5 to 10 with the 608's Da max of 20 mm (SKF) as its hole: V0 - pi 11.05^2 8.5 - pi 10^2 1.5 = 8529.249. The reply names the bearing, the bolt and the washers (DIN 988 shims, or a printed spacer).",
   "entry": "create",
   "params": {
     "type": "spur",
@@ -18,7 +18,7 @@
         "warnings": [
           {
             "code": "bearing",
-            "message": "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; put a washer at most 12.1 mm across, more than 1.5 mm thick, on each side against the inner ring, so that the inner ring, not the gear, rubs the frame"
+            "message": "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; on each side put DIN 988 shim washers 8 x 14 mm, 2 mm thick in all (two of 1 mm), or a printed spacer 8.3 x 16 x 2 mm, against the inner ring, so that the inner ring, not the gear, rubs the frame"
           }
         ]
       }

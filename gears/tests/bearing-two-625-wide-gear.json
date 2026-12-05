@@ -1,5 +1,5 @@
 {
-  "description": "Two ball bearings: m2 z20 12 wide (V0 = 14713.458 measured on solidcraft-cli 0.55.0) on two 625 (5 x 16 x 5): 12 >= 2 x 5 + 1, so two are offered; each pocket 16.1 across and 5 deep from its face, the middle lip 5 to 7 with a hole of 13.6 (SKF Da max): V0 - 2 pi 8.05^2 5 - pi 6.8^2 2 = 12387.093. The washers sit flush on the inner rings: no thickness is asked.",
+  "description": "Two ball bearings: m2 z20 12 wide (V0 = 14713.458 measured on solidcraft-cli 0.55.0) on two 625 (5 x 16 x 5): 12 >= 2 x 5 + 1, so two are offered; each pocket 16.1 across and 5 deep from its face, the middle lip 5 to 7 with a hole of 13.6 (SKF Da max): V0 - 2 pi 8.05^2 5 - pi 6.8^2 2 = 12387.093. The bearings sit flush, so 0.5 mm of shims (or a 0.5 mm spacer) on each side keep the faces off the frame.",
   "entry": "create",
   "params": {
     "face_width": 12,
@@ -16,7 +16,7 @@
         "warnings": [
           {
             "code": "bearing",
-            "message": "for this gear buy two 625 bearings (5 x 16 x 5 mm) and an M5 bolt; put a washer at most 8.4 mm across on each side against the inner ring, so that the inner ring, not the gear, rubs the frame"
+            "message": "for this gear buy two 625 bearings (5 x 16 x 5 mm) and an M5 bolt; on each side put DIN 988 shim washers 5 x 10 mm, 0.5 mm thick in all (one of 0.5 mm), or a printed spacer 5.3 x 11 x 0.5 mm, against the inner ring, so that the inner ring, not the gear, rubs the frame"
           }
         ]
       }

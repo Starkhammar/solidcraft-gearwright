@@ -59,20 +59,22 @@ pub struct Bearing {
 // Catalogue values (open bearings; every one read from the makers' PDF catalogues, 2026-12-05):
 // - SKF, Rolling bearings catalogue, product table 1.1 "Single row deep groove ball bearings"
 //   (d 3-6 mm, pp. 260-261, and d 7-12 mm): 623, 624, 625, 626, 608, 6000, 6001: d, D, B, d1, Da max.
-// - MR105 (5 x 10 x 4, the shielded width; SKF does not list it): NSK "Miniature Ball Bearings"
-//   CAT. No. E126h, MR105ZZ: housing abutment Db max 8.4; NMB/MinebeaMitsumi Bearing Product
-//   Catalog (Oct 2019), L-1050ZZ: inner ring shoulder Li 6.40.
-// - 688 (8 x 16 x 5; SKF lists the size only as 628/8-2Z): NSK E126h, 688A: Da max 14.4; SKF
-//   628/8-2Z: d1 10.1.
+// - MR105 (5 x 10 x 4, the shielded width; SKF does not list it): NSK's MR105ZZ page
+//   (nsk.com, engineering data, read 2026-12-05): housing abutment Db max 8.4 and shaft abutment
+//   db max 6, taken as d1 (NMB's L-1050ZZ gives an inner ring shoulder Li of 6.40: the smaller,
+//   safer figure is used).
+// - 688 (8 x 16 x 5; SKF lists the size only as 628/8-2Z): NSK E126h, 688 shielded, 5 mm wide:
+//   Da max 14.2 (the open 688A, 4 mm wide, gives 14.4); SKF 628/8-2Z: d1 10.1. The 688's page
+//   on nsk.com could not be fetched on 2026-12-05 to check the two again.
 // Cross-checked with NSK E126h (623 to 608): its Da max are within 0.4 mm of SKF's; SKF's, the
 // smaller where they differ, are used (the larger lip).
 pub const BEARINGS: [(BearingSize, Bearing); 9] = [
     (BearingSize::B623, Bearing { code: "623", bore: 3.0, outer: 10.0, width: 4.0, inner_ring: 5.2, lip_hole: 8.8, bolt: "M3" }),
     (BearingSize::B624, Bearing { code: "624", bore: 4.0, outer: 13.0, width: 5.0, inner_ring: 6.7, lip_hole: 11.2, bolt: "M4" }),
-    (BearingSize::MR105, Bearing { code: "MR105", bore: 5.0, outer: 10.0, width: 4.0, inner_ring: 6.4, lip_hole: 8.4, bolt: "M5" }),
+    (BearingSize::MR105, Bearing { code: "MR105", bore: 5.0, outer: 10.0, width: 4.0, inner_ring: 6.0, lip_hole: 8.4, bolt: "M5" }),
     (BearingSize::B625, Bearing { code: "625", bore: 5.0, outer: 16.0, width: 5.0, inner_ring: 8.4, lip_hole: 13.6, bolt: "M5" }),
     (BearingSize::B626, Bearing { code: "626", bore: 6.0, outer: 19.0, width: 6.0, inner_ring: 11.1, lip_hole: 16.6, bolt: "M6" }),
-    (BearingSize::B688, Bearing { code: "688", bore: 8.0, outer: 16.0, width: 5.0, inner_ring: 10.1, lip_hole: 14.4, bolt: "M8" }),
+    (BearingSize::B688, Bearing { code: "688", bore: 8.0, outer: 16.0, width: 5.0, inner_ring: 10.1, lip_hole: 14.2, bolt: "M8" }),
     (BearingSize::B608, Bearing { code: "608", bore: 8.0, outer: 22.0, width: 7.0, inner_ring: 12.1, lip_hole: 20.0, bolt: "M8" }),
     (BearingSize::B6000, Bearing { code: "6000", bore: 10.0, outer: 26.0, width: 8.0, inner_ring: 14.8, lip_hole: 24.0, bolt: "M10" }),
     (BearingSize::B6001, Bearing { code: "6001", bore: 12.0, outer: 28.0, width: 8.0, inner_ring: 17.0, lip_hole: 26.0, bolt: "M12" }),
@@ -126,6 +128,8 @@ const ROUNDING: f64 = 1e-9;
 pub fn wall_under_roots(spec: &GearSpec) -> f64 {
     match spec.gear_type {
         GearType::Worm => WORM_CORE_WALL_MIN.max(POCKET_WALL_MIN),
+        // judged as its plain helical wheel, whose module is the normal one (`pocket_room`)
+        GearType::WormWheel => wall_under_roots(&crate::worm::plain_wheel(spec)),
         _ => spec.module.max(POCKET_WALL_MIN),
     }
 }
@@ -180,13 +184,19 @@ pub fn size_fits(spec: &GearSpec, size: BearingSize) -> Result<(), SpecError> {
     if b.outer <= room + ROUNDING {
         return Ok(());
     }
-    let wall = ranges::number(wall_under_roots(spec));
+    let wall = wall_words(spec);
     let reason = format!(
         "a {} bearing ({} mm across) needs {wall} mm of the gear round it under the roots: choose a smaller bearing, or a larger gear",
         b.code,
         ranges::number(b.outer)
     );
     Err(SpecError { field: "bearing", reason })
+}
+
+/// The wall under the roots of `spec` as messages give it: rounded up to the hundredth, so a
+/// message never asks for less than the rule.
+pub fn wall_words(spec: &GearSpec) -> String {
+    ranges::number(bound(wall_under_roots(spec), true))
 }
 
 /// The range of the bearing fit for `size` in `spec`: 0 to `BEARING_FIT_MAX`, and at most what
@@ -265,23 +275,72 @@ pub fn built_hub(spec: &GearSpec) -> Option<(f64, f64)> {
     grown_hub(spec).or(spec.centre.hub)
 }
 
-/// The advice the reply gives for a bearing bore: what to buy and the washers.
+/// DIN 988 shim washers (d x d2 nominal, mm, from the standard's table as Westfield Fasteners
+/// gives it, read 2026-12-05), for the bolts of the bearings offered.
+pub const DIN_988: [(f64, f64); 7] = [(3.0, 6.0), (4.0, 8.0), (5.0, 10.0), (6.0, 12.0), (8.0, 14.0), (10.0, 16.0), (12.0, 18.0)];
+
+/// The widest washer that bears on the inner ring alone, mm: halfway between the inner ring's
+/// shoulder (d1) and the lip's hole (Da max), clear of the outer ring, whose face starts beyond
+/// Da max's reach (the 608: d1 12.1, Da max 20, its outer ring's land about 19 in SKF's
+/// drawings: the widest washer 16). It passes the lip's hole.
+pub fn washer_max(size: BearingSize) -> f64 {
+    let b = size.get();
+    (b.inner_ring + b.lip_hole) / 2.0
+}
+
+/// How thick the washers on each side must be in all, mm: past the deeper recess of the
+/// bearing's faces behind the gear's (0 for bearings flush with both faces) by 0.3, in steps of
+/// 0.5 mm (DIN 988 shims of 0.5 and 1 mm), at least 0.5.
+pub fn washer_thickness(spec: &GearSpec) -> Option<f64> {
+    let layout = layout(spec)?;
+    let total = length(spec);
+    let lower = layout.bearings[0].0;
+    let upper = total - layout.bearings.last().map_or(total, |p| p.1);
+    let recess = lower.max(upper).max(0.0);
+    Some(((recess + 0.3) * 2.0 - 1e-9).ceil().max(1.0) / 2.0)
+}
+
+/// The shims that make up `thickness` (whole and half millimetres): "two of 1 mm and one of 0.5 mm".
+fn shims(thickness: f64) -> String {
+    let whole = thickness.floor() as u32;
+    let half = thickness - whole as f64 > 0.25;
+    let count = |n: u32| ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"].get(n as usize).map_or(n.to_string(), |w| w.to_string());
+    match (whole, half) {
+        (0, _) => "one of 0.5 mm".into(),
+        (w, false) => format!("{} of 1 mm", count(w)),
+        (w, true) => format!("{} of 1 mm and one of 0.5 mm", count(w)),
+    }
+}
+
+/// The advice the reply gives for a bearing bore: what to buy, and the washers on each side that
+/// bear on the inner ring alone (narrower than [`washer_max`]) and are thicker than the recess in
+/// front of the bearing ([`washer_thickness`]): DIN 988 shim washers where the bolt's fit, and a
+/// printed spacer of the size given.
 pub fn advice(spec: &GearSpec) -> Option<String> {
     let Bore::Bearing { size, count, .. } = spec.centre.bore else { return None };
     let b = size.get();
     let bearings = if count >= 2 { format!("two {} bearings", b.code) } else { format!("one {} bearing", b.code) };
-    // the washer touches the inner ring alone, and holds the gear's faces off the frame
-    let layout = layout(spec)?;
-    let total = length(spec);
-    let (lower, upper) = (layout.bearings[0].0, total - layout.bearings.last().map_or(total, |p| p.1));
-    let thick = lower.max(upper);
-    let washer = format!("at most {} mm across", ranges::number((b.inner_ring * 10.0).floor() / 10.0));
-    let thickness = if thick > ROUNDING { format!(", more than {} mm thick,", ranges::number(bound(thick, true))) } else { String::new() };
+    let thickness = washer_thickness(spec)?;
+    let widest = washer_max(size);
+    let n = ranges::number;
+    let spacer = format!("a printed spacer {} x {} x {} mm", n(b.bore + 0.3), n((widest * 10.0 + 1e-9).floor() / 10.0), n(thickness));
+    let din = DIN_988.iter().find(|(d, _)| *d == b.bore).map(|&(_, d2)| d2);
+    let washers = match din {
+        Some(d2) if d2 <= widest => format!(
+            "DIN 988 shim washers {} x {} mm, {} mm thick in all ({}), or {spacer},",
+            n(b.bore),
+            n(d2),
+            n(thickness),
+            shims(thickness)
+        ),
+        Some(d2) => format!("{spacer} (a DIN 988 shim washer, {} x {} mm, is wider than the inner ring),", n(b.bore), n(d2)),
+        None => format!("{spacer},"),
+    };
     Some(format!(
-        "for this gear buy {bearings} ({} x {} x {} mm) and an {} bolt; put a washer {washer}{thickness} on each side against the inner ring, so that the inner ring, not the gear, rubs the frame",
-        ranges::number(b.bore),
-        ranges::number(b.outer),
-        ranges::number(b.width),
+        "for this gear buy {bearings} ({} x {} x {} mm) and an {} bolt; on each side put {washers} against the inner ring, so that the inner ring, not the gear, rubs the frame",
+        n(b.bore),
+        n(b.outer),
+        n(b.width),
         b.bolt
     ))
 }
@@ -385,12 +444,47 @@ mod tests {
         let s = bearing(BearingSize::B608, 1);
         assert_eq!(
             advice(&s).unwrap(),
-            "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; put a washer at most 12.1 mm across, more than 1.5 mm thick, on each side against the inner ring, so that the inner ring, not the gear, rubs the frame"
+            "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; on each side put DIN 988 shim washers 8 x 14 mm, 2 mm thick in all (two of 1 mm), or a printed spacer 8.3 x 16 x 2 mm, against the inner ring, so that the inner ring, not the gear, rubs the frame"
         );
         let mut s = bearing(BearingSize::B625, 2);
         s.face_width = 12.0;
         let a = advice(&s).unwrap();
-        assert!(a.starts_with("for this gear buy two 625 bearings (5 x 16 x 5 mm) and an M5 bolt; put a washer at most 8.4 mm across on each side"), "{a}");
+        assert_eq!(
+            a,
+            "for this gear buy two 625 bearings (5 x 16 x 5 mm) and an M5 bolt; on each side put DIN 988 shim washers 5 x 10 mm, 0.5 mm thick in all (one of 0.5 mm), or a printed spacer 5.3 x 11 x 0.5 mm, against the inner ring, so that the inner ring, not the gear, rubs the frame"
+        );
+        // the MR105's and the 688's DIN 988 shims are wider than their inner rings: a spacer
+        let mut s = bearing(BearingSize::MR105, 1);
+        s.module = 1.0;
+        s.teeth = 30;
+        assert!(advice(&s).unwrap().contains("on each side put a printed spacer 5.3 x 7.2 x 3.5 mm (a DIN 988 shim washer, 5 x 10 mm, is wider than the inner ring), against"));
+        s.centre.bore = Bore::Bearing { size: BearingSize::B688, count: 1, fit: 0.1 };
+        assert!(advice(&s).unwrap().contains("a printed spacer 8.3 x 12.1 x 3 mm (a DIN 988 shim washer, 8 x 14 mm, is wider than the inner ring)"));
+    }
+
+    /// Every washer advised bears on the inner ring alone and passes the lip's hole; the printed
+    /// spacer's ring is at least two lines of a 0.4 mm nozzle wide; the shims add up.
+    #[test]
+    fn the_washers_fit_their_bearings() {
+        for size in BearingSize::ALL {
+            let b = size.get();
+            let w = washer_max(size);
+            assert!(w > b.inner_ring && w < b.lip_hole, "{b:?}");
+            assert!(((w * 10.0).floor() / 10.0 - (b.bore + 0.3)) / 2.0 >= 0.8, "{b:?}");
+            assert!(DIN_988.iter().any(|(d, _)| *d == b.bore), "{b:?}");
+        }
+        assert_eq!(shims(0.5), "one of 0.5 mm");
+        assert_eq!(shims(1.5), "one of 1 mm and one of 0.5 mm");
+        assert_eq!(shims(2.0), "two of 1 mm");
+        // the plugin cases' gears: the 608 in a 5 mm gear (its hub grown), two 625
+        let mut s = bearing(BearingSize::B608, 1);
+        s.face_width = 5.0;
+        assert_eq!(
+            advice(&s).unwrap(),
+            "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; on each side put DIN 988 shim washers 8 x 14 mm, 1.5 mm thick in all (one of 1 mm and one of 0.5 mm), or a printed spacer 8.3 x 16 x 1.5 mm, against the inner ring, so that the inner ring, not the gear, rubs the frame"
+        );
+        // a recess of 1.5 needs 2 mm; flush bearings 0.5
+        assert_eq!(washer_thickness(&bearing(BearingSize::B608, 1)), Some(2.0));
     }
 
     fn valid(s: &GearSpec) -> Result<(), SpecError> {
@@ -506,5 +600,73 @@ mod tests {
             }
         }
         assert!(checked > 3000, "{checked}");
+    }
+
+    /// Every number a bearing message gives has at most two decimals (the review found "needs
+    /// 1.2432730111134722 mm" for a plain worm wheel of module 1.25): gears of every type that
+    /// takes a bearing, a worm wheel and its plain wheel (of a module derived from the worm's),
+    /// every bearing, one and two, with and without hubs, spokes and holes, every refusal and
+    /// every piece of advice.
+    #[test]
+    fn no_message_has_more_than_two_decimals() {
+        use crate::spec::{BodyStyle, ShiftMode, WheelKind};
+        let long = |text: &str| -> bool {
+            let b = text.as_bytes();
+            (1..b.len()).any(|i| b[i] == b'.' && b[i - 1].is_ascii_digit() && b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count() > 2)
+        };
+        let mut checked = 0;
+        let worm = GearSpec { gear_type: GearType::Worm, module: 1.25, worm_diameter: 12.0, worm_starts: 1, thread_share: 0.45, ..GearSpec::default() };
+        let mut bases = Vec::new();
+        for (t, m) in [(GearType::Spur, 1.0), (GearType::Spur, 1.25), (GearType::Helical, 1.5), (GearType::DoubleHelical, 2.0), (GearType::Spur, 0.7)] {
+            for teeth in [12, 15, 20, 31, 40] {
+                bases.push(GearSpec { gear_type: t.clone(), module: m, teeth, ..GearSpec::default() });
+            }
+        }
+        for teeth in [20, 30, 40] {
+            let wheel = GearSpec {
+                gear_type: GearType::WormWheel,
+                teeth,
+                face_width: 6.0,
+                helix_angle_deg: crate::worm::thread(&worm).lead_angle.to_degrees(),
+                groove_width: 0.0,
+                shift: ShiftMode::None,
+                wheel_kind: WheelKind::Plain,
+                ..worm.clone()
+            };
+            bases.push(crate::worm::plain_wheel(&wheel));
+            bases.push(wheel);
+        }
+        for base in bases {
+            for size in BearingSize::ALL {
+                for count in [1, 2] {
+                    for fit in [0.0, 0.1, 0.35, 0.5, 0.7] {
+                        for (width, hub, body) in [
+                            (base.face_width, None, BodyStyle::Solid),
+                            (3.3, None, BodyStyle::Solid),
+                            (5.0, Some((20.0, 1.25)), BodyStyle::Solid),
+                            (10.0, None, BodyStyle::Spokes { count: 5 }),
+                            (10.0, None, BodyStyle::Holes { count: 4 }),
+                        ] {
+                            let mut s = base.clone();
+                            s.face_width = width;
+                            s.centre.bore = Bore::Bearing { size, count, fit };
+                            s.centre.hub = hub;
+                            if s.gear_type != GearType::WormWheel {
+                                s.centre.body = body;
+                            }
+                            let mut texts: Vec<String> = Vec::new();
+                            texts.extend(s.validate().err().map(|e| e.reason));
+                            texts.extend(advice(&s));
+                            texts.extend(size_fits(&s, size).err().map(|e| e.reason));
+                            for t in texts {
+                                assert!(!long(&t), "{t}\n{s:?}");
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 2000, "{checked}");
     }
 }

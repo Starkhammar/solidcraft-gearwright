@@ -19,7 +19,7 @@
           },
           {
             "code": "bearing",
-            "message": "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; put a washer at most 12.1 mm across, more than 1.2 mm thick, on each side against the inner ring, so that the inner ring, not the gear, rubs the frame"
+            "message": "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; on each side put DIN 988 shim washers 8 x 14 mm, 1.5 mm thick in all (one of 1 mm and one of 0.5 mm), or a printed spacer 8.3 x 16 x 1.5 mm, against the inner ring, so that the inner ring, not the gear, rubs the frame"
           }
         ]
       }
