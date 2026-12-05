@@ -66,6 +66,8 @@ struct Shapes {
     /// The nut trap's slot on the plane through the axis and the screw: its corners (x, z), the
     /// lower and the upper.
     nut: Option<[P; 2]>,
+    /// A bearing's pockets: diameter and (from, to) along the axis, as cut (past the faces).
+    bearing_pockets: Vec<(f64, f64, f64)>,
 }
 
 /// A sketch entity as drawn: a path (a line, or an arc as points) or a circle.
@@ -173,6 +175,7 @@ fn checked(spec: &GearSpec, shapes: Shapes) -> Result<Shapes, String> {
         (c.hub.is_some() && shapes.hub.is_none(), "hub"),
         (c.hub.is_some() && c.set_screw != SetScrew::None && shapes.screw.is_none(), "set screw"),
         (c.nut_trap && shapes.nut.is_none(), "nut trap"),
+        (matches!(c.bore, Bore::Bearing { .. }) && shapes.bearing_pockets.is_empty(), "bearing pocket"),
     ];
     match missing.iter().find(|(gone, _)| *gone) {
         Some((_, what)) => Err(format!("the builder made no {what}")),
@@ -183,6 +186,8 @@ fn checked(spec: &GearSpec, shapes: Shapes) -> Result<Shapes, String> {
 /// The sketches `build_centre` makes, by the end of their names, and the cylinders it adds.
 const SKETCHES: [&str; 3] = [" Bore", " Pockets", " Nut Trap Profile"];
 const CYLINDERS: [&str; 2] = [" Hub", " Set Screw"];
+/// A bearing's pockets: `<id> Bearing Pocket`, `<id> Bearing Pocket 2`.
+const BEARING_POCKET: &str = " Bearing Pocket";
 /// The most sides of a polygon and the most copies of a pattern the reader draws (the builder
 /// makes a hexagon and at most `BODY_COUNT_MAX` pockets): past them a call is an error, so that no
 /// number in a call can make the reader draw without end.
@@ -258,6 +263,9 @@ fn read(calls: &[(String, Value)]) -> Result<Shapes, String> {
                     shapes.hub = Some(size);
                 } else if name.ends_with(CYLINDERS[1]) {
                     shapes.screw = Some((size.0, number(&params["base"][2])?));
+                } else if name.ends_with(BEARING_POCKET) || name.ends_with(&format!("{BEARING_POCKET} 2")) {
+                    let from = number(&params["base"][2])?;
+                    shapes.bearing_pockets.push((size.0, from, from + size.1));
                 } else {
                     return Err(format!("the builder made a cylinder these pages do not know: {name:?}"));
                 }
@@ -312,6 +320,7 @@ pub(super) fn drawn_gears() -> Vec<(&'static str, GearSpec)> {
     add("keyway", &keyway_gears().unwrap());
     add("hub", &[hub_gear().unwrap()]);
     add("body", &body_gears().unwrap());
+    add("bearing", &bearing_gears().unwrap());
     all
 }
 
@@ -345,7 +354,7 @@ pub fn bore() -> Result<Page, String> {
             Bore::Hex { across_flats } => {
                 ((across_flats + spec.print.bore_oversize) / 2.0 * SCALE, cut, format!("{} mm across flats", num(across_flats)), "Hexagon".to_string())
             }
-            Bore::None => return Err("a bore page gear has no bore".into()),
+            Bore::None | Bore::Bearing { .. } => return Err("a bore page gear has no plain bore".into()),
         };
         let size = narrow_dimension([x - across, Y], [x + across, Y], 6.5, &value);
         picture.extend(relabelled(size, [x, Y - below - 1.5], Align::Centre));
@@ -563,6 +572,129 @@ pub fn hub() -> Result<Page, String> {
             format!("than the screw is wide, and with a nut trap its wall is at least {} mm thicker than the nut.", num(NUT_WALL_EXTRA)),
         ],
         see_also: vec!["bore"],
+    })
+}
+
+/// The gears of the bearing page: the default gear on one 608 (centred), and m2 z20 12 mm wide
+/// on two 625.
+fn bearing_gears() -> Result<[GearSpec; 2], String> {
+    all_read([
+        dialog(json!({"bore_type": "bearing", "bearing": "608"})),
+        dialog(json!({"bore_type": "bearing", "bearing": "625", "bearing_count": "two", "face_width": 12})),
+    ])
+}
+
+/// The half of `spec` right of its axis cut through it, x the radius and y along the axis from
+/// the face opposite the hub, as one closed outline: the teeth to their tips, the hub, and inside
+/// the lip's hole and the pockets as the builder cuts them (`shapes`).
+fn bearing_section(spec: &GearSpec, shapes: &Shapes) -> Result<Vec<P>, String> {
+    let tip = cyl_dims(spec).tip_r;
+    let w = spec.face_width;
+    let total = gear_math::bearing::length(spec);
+    let lip = shapes
+        .bore
+        .iter()
+        .find_map(|i| if let Item::Circle { radius, .. } = i { Some(*radius) } else { None })
+        .ok_or("the bearing page's lip hole is not round")?;
+    if shapes.bearing_pockets.is_empty() {
+        return Err("the bearing page's gear has no pocket".into());
+    }
+    // where the inner wall steps: the ends and each pocket's, inside the gear
+    let mut steps: Vec<f64> = vec![0.0, total];
+    for &(_, from, to) in &shapes.bearing_pockets {
+        steps.extend([from.clamp(0.0, total), to.clamp(0.0, total)]);
+    }
+    steps.sort_by(f64::total_cmp);
+    steps.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let inner = |z: f64| {
+        shapes.bearing_pockets.iter().find(|&&(_, from, to)| from < z && z < to).map_or(lip, |&(d, _, _)| d / 2.0)
+    };
+    // each corner once: SolidCraft refuses a line between two points in one place
+    let mut outline: Vec<P> = Vec::new();
+    let mut push = |p: P| {
+        if outline.last().is_none_or(|q: &P| (q[0] - p[0]).hypot(q[1] - p[1]) > 1e-9) {
+            outline.push(p);
+        }
+    };
+    let start = [inner(steps[0] + 1e-6), 0.0];
+    for p in [start, [tip, 0.0], [tip, w]] {
+        push(p);
+    }
+    match shapes.hub {
+        Some((d, h)) => [[d / 2.0, w], [d / 2.0, w + h]].into_iter().for_each(&mut push),
+        None => push([tip, total]),
+    }
+    for pair in steps.windows(2).rev() {
+        let r = inner((pair[0] + pair[1]) / 2.0);
+        push([r, pair[1]]);
+        push([r, pair[0]]);
+    }
+    push(start);
+    Ok(outline)
+}
+
+/// Ball bearing: the default gear on one 608 and a 12 mm gear on two 625, each the half right of
+/// its axis cut through it, 3.5 times its size, hatched; each bearing drawn as its ring's cut (a
+/// box with its diagonals), its lip named, and the bolt's axis.
+pub fn bearing() -> Result<Page, String> {
+    const SCALE: f64 = 3.5;
+    const BASE: f64 = -10.0;
+    const HATCH: f64 = 4.0;
+    const XS: [f64; 2] = [-150.0, 20.0];
+    let mut picture = Vec::new();
+    for (spec, x0) in bearing_gears()?.into_iter().zip(XS) {
+        let Bore::Bearing { size, count, .. } = spec.centre.bore else { return Err("a bearing page gear has no bearing".into()) };
+        let b = size.get();
+        let built = shapes(&spec)?;
+        let layout = gear_math::bearing::layout(&spec).ok_or("a bearing page gear has no bearing")?;
+        let at = |p: P| [x0 + p[0] * SCALE, BASE + p[1] * SCALE];
+        let total = gear_math::bearing::length(&spec);
+        let top = BASE + total * SCALE;
+        let outline: Vec<P> = bearing_section(&spec, &built)?.into_iter().map(at).collect();
+        // the bearings: each ring's cut, a box with its diagonals, named beside the first
+        let mut names = Vec::new();
+        for &(from, to) in &layout.bearings {
+            let [a, c] = [at([b.bore / 2.0, from]), at([b.outer / 2.0, to])];
+            picture.push(line(vec![a, [c[0], a[1]], c, [a[0], c[1]], a]));
+            picture.push(line(vec![a, c]));
+            picture.push(line(vec![[a[0], c[1]], [c[0], a[1]]]));
+        }
+        let what = if count >= 2 { format!("Two {} bearings", b.code) } else { format!("One {} bearing", b.code) };
+        names.push(label(&what, [x0 + 40.0, top + 9.0], Align::Left));
+        let (_, seat_to) = layout.bearings[0];
+        let first = at([b.outer / 2.0, seat_to]);
+        picture.push(line(vec![[first[0] - 2.0, first[1] - 2.0], [x0 + 38.5, top + 9.0 - LABEL_HEIGHT / 2.0]]));
+        // the lip: above the (first) bearing, named out to the right
+        let lip_z = if count >= 2 { total / 2.0 } else { (seat_to + total) / 2.0 };
+        let lip_at = at([(b.lip_hole / 2.0 + layout.pocket_d / 2.0) / 2.0, lip_z]);
+        let tip = x0 + cyl_dims(&spec).tip_r * SCALE;
+        picture.push(line(vec![lip_at, [tip + 6.0, lip_at[1]]]));
+        names.push(label("Lip", [tip + 7.5, lip_at[1] + LABEL_HEIGHT / 2.0], Align::Left));
+        let clear: Vec<Rect> = names.iter().map(room).collect();
+        picture.extend(cleared(hatch(&outline, HATCH), &clear));
+        picture.push(line(outline));
+        picture.extend(names);
+        // the bolt's axis
+        picture.push(Item::Line { points: vec![[x0, BASE - 4.0], [x0, top + 4.0]], construction: true });
+        let caption = if count >= 2 {
+            format!("{} mm wide, one from each face", num(spec.face_width))
+        } else {
+            format!("{} mm wide, centred", num(spec.face_width))
+        };
+        picture.push(label(&caption, [x0, BASE - 8.0], Align::Left));
+    }
+    picture.push(label("Spur m2 z20, half cut through its axis, 3.5 times its size; orange: the bolt's axis", [0.0, BASE - 17.0], Align::Centre));
+    Ok(Page {
+        picture,
+        explanation: vec![
+            "For a gear that turns on a bolt: a pocket Bearing fit wider than the outer ring, a lip".into(),
+            format!(
+                "whose hole clears the inner ring. Offered where 1 module and {} mm stay under the roots.",
+                num(gear_math::bearing::POCKET_WALL_MIN)
+            ),
+            "A hub grows if needed. A washer on each side should touch only the inner ring.".into(),
+        ],
+        see_also: vec!["bore", "hub"],
     })
 }
 

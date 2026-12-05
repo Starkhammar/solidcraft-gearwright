@@ -70,6 +70,7 @@ pub const TOPICS: &[Topic] = &[
     Topic { id: "keyway", title: "Keyway", group: Group::Centre, page: centre::keyway },
     Topic { id: "hub", title: "Hub, set screw and nut trap", group: Group::Centre, page: centre::hub },
     Topic { id: "body", title: "Body: solid, spokes, holes", group: Group::Centre, page: centre::body },
+    Topic { id: "bearing", title: "Ball bearing", group: Group::Centre, page: centre::bearing },
     Topic { id: "meshing", title: "Meshing side by side", group: Group::WorkingTogether, page: mate::meshing },
     Topic { id: "same_shaft", title: "Same shaft", group: Group::WorkingTogether, page: mate::same_shaft },
     Topic { id: "crossed", title: "Crossed helical gears", group: Group::WorkingTogether, page: mate::crossed },
@@ -138,6 +139,19 @@ mod tests {
             for (k, a) in texts.iter().enumerate() {
                 assert!(!a.overlaps(&PICTURE), "{}: text {k} overlaps the picture: {a:?}", topic.id);
                 assert!(texts[k + 1..].iter().all(|b| !a.overlaps(b)), "{}: text {k} overlaps another", topic.id);
+            }
+        }
+    }
+
+    /// SolidCraft refuses a line with two points in one place (`zero-length line`, seen on 0.55.0
+    /// with the first Ball bearing page): no page draws one, at the 0.0001 mm the page is drawn to.
+    #[test]
+    fn no_page_draws_a_zero_length_line() {
+        for topic in TOPICS {
+            for item in &laid_out(topic).1 {
+                if let Item::Line { points, .. } = item {
+                    assert!(points.windows(2).all(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]) >= 1e-4), "{}: {points:?}", topic.id);
+                }
             }
         }
     }
