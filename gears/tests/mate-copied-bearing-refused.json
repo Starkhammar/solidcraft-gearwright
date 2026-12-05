@@ -1,0 +1,15 @@
+{
+  "description": "As mate-copied-bearing-left-out.json, with Bore Same as the picked gear sent: SolidCraft refuses it before Gearwright runs, naming the field (Gearwright's own refusal, on bore_type in a copied bore's words, is pinned by the native tests).",
+  "entry": "mate",
+  "params": {
+    "gear_id": "g1",
+    "size_by": "teeth",
+    "teeth": 12,
+    "bore_type": "same"
+  },
+  "design": "bearing-608-spur.sc",
+  "expect": {
+    "error": "invalid_input",
+    "message": "`bore_type` is outside the dialog hook's available choices"
+  }
+}

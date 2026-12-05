@@ -1,0 +1,24 @@
+{
+  "description": "bearing-608-spur.sc: g1 on a 608 (22 mm across) and a 12-tooth partner, whose roots leave no room for the 608. The dialog hook leaves Same as the picked gear out of Bore (its hint gives Mate's reason: gear g1's bore does not fit this gear (a 608 bearing (22 mm across) needs 2 mm ...): choose a bore type of its own) and moves Bore's default to Round, so a script that leaves Bore out gets the 5 mm round bore (seen on solidcraft-cli 0.55.0).",
+  "entry": "mate",
+  "params": {
+    "gear_id": "g1",
+    "size_by": "teeth",
+    "teeth": 12
+  },
+  "design": "bearing-608-spur.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "gear": "g2",
+        "partner": {
+          "bore_type": "round",
+          "bore_diameter": 5
+        }
+      }
+    },
+    "model": {
+      "body_count": 2
+    }
+  }
+}

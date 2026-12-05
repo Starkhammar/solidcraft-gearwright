@@ -1,0 +1,29 @@
+{
+  "description": "A gear on the shaft of bearing-608-spur.sc's g1, which turns on a 608: the hook leaves Same as the picked gear out (the two would turn apart) and moves Bore's default to Round, so a script that leaves Bore out gets the 5 mm round bore; the reply tells to join the two (shaft_on_bearing).",
+  "entry": "mate",
+  "params": {
+    "gear_id": "g1",
+    "relation": "same_shaft",
+    "teeth": 30
+  },
+  "design": "bearing-608-spur.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "relation": "same_shaft",
+        "partner": {
+          "bore_type": "round"
+        },
+        "warnings": [
+          {
+            "code": "shaft_on_bearing",
+            "message": "gear g1 turns on a ball bearing, so the two gears on this shaft do not turn together by themselves: join them (glue, or a printed key), or give both round bores on a common shaft"
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2
+    }
+  }
+}

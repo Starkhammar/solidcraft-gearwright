@@ -28,7 +28,7 @@ use gear_math::rack_pair::{
 };
 use gear_math::limits::STRONG_WHEEL_STARTS_MAX;
 use gear_math::ranges::{bound, Range, Unit};
-use gear_math::spec::{Form, GearSpec, GearType, Hand, Print, SpecError, WheelKind};
+use gear_math::spec::{Bore, Form, GearSpec, GearType, Hand, Print, SpecError, WheelKind};
 use gear_math::worm::{plain_wheel, wheel_for, worm_as_helical, worm_for, worm_geometry};
 use serde_json::{json, Value};
 
@@ -232,6 +232,10 @@ fn on_shown_field(e: SpecError, params: &MateParams, picked_id: &str, picked: &G
     let (field, reason) = match e.field {
         "bore_diameter" | "d_flat_depth" if params.bore_same => ("bore_type", copied("bore".into(), "choose a bore type of its own")),
         "keyway_width" | "keyway_depth" if params.bore_same => ("bore_type", copied("keyway".into(), "choose a bore type of its own")),
+        // a copied ball bearing: its size, count or fit, or the bearing in a gear that takes none
+        "bearing" | "bearing_count" | "bearing_fit" | "bore_type" if params.bore_same && matches!(picked.centre.bore, Bore::Bearing { .. }) => {
+            ("bore_type", copied("bore".into(), "choose a bore type of its own"))
+        }
         "groove_width" if same_shaft && params.gear_type.is_none() => {
             ("face_width", copied(format!("{} mm groove", picked.groove_width), "choose a wider face width, or a type of its own"))
         }
@@ -865,6 +869,9 @@ fn plan_worm_drive(picked: &Picked, params: &MateParams, teeth: u32) -> Result<P
 /// gear's unless one is chosen.
 fn shaft_spec(picked: &Picked, params: &MateParams, teeth: u32, face_width: f64) -> Result<GearSpec, EntryError> {
     let (picked_id, picked) = (&picked.id, &picked.record.spec);
+    if params.bore_same && matches!(picked.centre.bore, Bore::Bearing { .. }) {
+        return Err(refuse("bore_type", shaft_same_bearing(picked_id)));
+    }
     let free = &params.free;
     let (gear_type, helix_angle_deg, hand, groove_width) = match &params.gear_type {
         None => (picked.gear_type.clone(), picked.helix_angle_deg, picked.hand.clone(), picked.groove_width),
@@ -905,6 +912,30 @@ fn shaft_spec(picked: &Picked, params: &MateParams, teeth: u32, face_width: f64)
     };
     spec.validate().map_err(|e| EntryError::Invalid(on_shown_field(e, params, picked_id, picked)))?;
     Ok(spec)
+}
+
+/// The refusal of a gear on the shaft of gear `id`, which turns on a ball bearing, with the same
+/// bore: a bearing of its own would let it turn apart from `id`.
+pub(crate) fn shaft_same_bearing(id: &str) -> String {
+    format!("gear {id} turns on a ball bearing, and a gear on its shaft must turn with it: choose a bore of its own, {}", JOIN_ON_SHAFT)
+}
+
+/// How two gears on one shaft turn together when one turns on a ball bearing.
+pub(crate) const JOIN_ON_SHAFT: &str = "then join the two gears (glue, or a printed key), or give both round bores on a common shaft";
+
+/// The warning of a gear stacked on the same shaft when it or the picked gear `picked_id` turns
+/// on a ball bearing: the two turn together only if they are joined.
+fn shaft_bearing_note(picked_id: &str, picked: &GearSpec, partner: &GearSpec) -> Option<Value> {
+    let on = |s: &GearSpec| matches!(s.centre.bore, Bore::Bearing { .. });
+    let which = match (on(picked), on(partner)) {
+        (true, _) => format!("gear {picked_id} turns"),
+        (false, true) => "this gear turns".into(),
+        (false, false) => return None,
+    };
+    let message = format!(
+        "{which} on a ball bearing, so the two gears on this shaft do not turn together by themselves: join them (glue, or a printed key), or give both round bores on a common shaft"
+    );
+    Some(json!({"code": "shaft_on_bearing", "message": message}))
 }
 
 /// The height of a gear's hub above its upper face as it is built (0 without one): a hub grown
@@ -967,6 +998,7 @@ fn same_shaft(
     let dims = cyl_dims(&partner);
     let mut notes = overlap_warnings(&store, list, &id, &partner, &placed, &[picked.id.as_str()]);
     notes.extend(built_notes);
+    notes.extend(shaft_bearing_note(&picked.id, spec, &partner));
     let link = Link { a: picked.id.clone(), b: id.clone(), kind: kinds::SHAFT.into() };
     let reply = json!({
         "gear": id,
@@ -1939,6 +1971,36 @@ mod tests {
         assert_eq!(e.field, "bore_type", "{}", e.reason);
         assert!(e.reason.starts_with("gear g1's bore does not fit this gear"), "{}", e.reason);
         assert!(built_nothing(&host));
+    }
+
+    /// A copied ball bearing that does not fit the partner is refused on Bore, in the words a
+    /// copied bore gets; a gear on the same shaft as one on a bearing is refused the same bore
+    /// (the two would turn apart) and told to join the two, with a bore of its own too.
+    #[test]
+    fn a_copied_bearing_names_bore_type() {
+        let mut host = with_g1(json!({"bore_type": "bearing", "bearing": "608"}));
+        let e = invalid(execute(&mut host, "mate", &json!({"gear_id": "g1", "size_by": "teeth", "teeth": 12})));
+        assert_eq!(e.field, "bore_type", "{}", e.reason);
+        assert!(e.reason.starts_with("gear g1's bore does not fit this gear (a 608 bearing (22 mm across) needs 2 mm"), "{}", e.reason);
+        assert!(e.reason.ends_with("choose a bore type of its own"), "{}", e.reason);
+        assert!(built_nothing(&host));
+        // the same shaft: refused whether it would fit or not
+        let e = invalid(execute(&mut host, "mate", &shaft("g1", json!({"teeth": 30}))));
+        assert_eq!((e.field, e.reason.as_str()), ("bore_type", super::shaft_same_bearing("g1").as_str()));
+        assert!(e.reason.contains("join the two gears (glue, or a printed key), or give both round bores on a common shaft"));
+        assert!(built_nothing(&host));
+        // with a round bore of its own it is built, and told to join them
+        let reply = execute(&mut host, "mate", &shaft("g1", json!({"teeth": 30, "bore_type": "round", "bore_diameter": 8}))).unwrap();
+        let codes: Vec<&str> = reply["warnings"].as_array().unwrap().iter().filter_map(|w| w["code"].as_str()).collect();
+        assert!(codes.contains(&"shaft_on_bearing"), "{codes:?}");
+        // a gear on a plain shaft that gets a bearing of its own: told too
+        let mut host = with_g1(json!({}));
+        let reply = execute(&mut host, "mate", &shaft("g1", json!({"teeth": 30, "bore_type": "bearing"}))).unwrap();
+        let w = reply["warnings"].as_array().unwrap().iter().find(|w| w["code"] == "shaft_on_bearing").expect("the note");
+        assert!(w["message"].as_str().unwrap().starts_with("this gear turns on a ball bearing"), "{w}");
+        // meshing gears turn apart anyway: no note
+        let reply = execute(&mut host, "mate", &json!({"gear_id": "g1", "size_by": "teeth", "teeth": 30, "bore_type": "bearing"})).unwrap();
+        assert!(reply["warnings"].as_array().unwrap().iter().all(|w| w["code"] != "shaft_on_bearing"));
     }
 
     #[test]
