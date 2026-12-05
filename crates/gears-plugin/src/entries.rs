@@ -312,8 +312,30 @@ pub(crate) fn warnings_reply(spec: &GearSpec, dims: &CylDims, notes: Vec<Value>)
         );
         reply.push(json!({"code": "ring_fit", "message": message}));
     }
+    reply.extend(bearing_notes(spec));
     reply.extend(notes);
     reply
+}
+
+/// For a gear on ball bearings: the hub grown for the bearing (`hub_grown`), then what to buy and
+/// the washers (`bearing`, `gear_math::bearing::advice`).
+pub(crate) fn bearing_notes(spec: &GearSpec) -> Vec<Value> {
+    let mut notes = Vec::new();
+    let gear_math::spec::Bore::Bearing { size, .. } = spec.centre.bore else { return notes };
+    if let Some((d, h)) = gear_math::bearing::grown_hub(spec) {
+        let asked = if spec.centre.hub.is_some() { "the hub was made" } else { "a hub was added," };
+        let message = format!(
+            "the {} bearing is wider than the gear: {asked} {} mm high and {} mm across, so that a lip holds it",
+            size.code(),
+            gear_math::ranges::number(h),
+            gear_math::ranges::number((d * 100.0).round() / 100.0)
+        );
+        notes.push(json!({"code": "hub_grown", "message": message}));
+    }
+    if let Some(advice) = gear_math::bearing::advice(spec) {
+        notes.push(json!({"code": "bearing", "message": advice}));
+    }
+    notes
 }
 
 /// How close an edit's value must come to the stored one to be the same: a worm made for a

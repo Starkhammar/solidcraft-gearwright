@@ -907,9 +907,10 @@ fn shaft_spec(picked: &Picked, params: &MateParams, teeth: u32, face_width: f64)
     Ok(spec)
 }
 
-/// The height of a gear's hub above its upper face (0 without one).
+/// The height of a gear's hub above its upper face as it is built (0 without one): a hub grown
+/// for a bearing counts (`gear_math::bearing::built_hub`).
 pub(crate) fn hub_height(spec: &GearSpec) -> f64 {
-    spec.centre.hub.map_or(0.0, |(_, h)| h)
+    gear_math::bearing::built_hub(spec).map_or(0.0, |(_, h)| h)
 }
 
 /// On the same shaft: a gear of free specification on the picked gear's axis, beyond its hub

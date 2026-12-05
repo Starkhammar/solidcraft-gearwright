@@ -4,6 +4,7 @@
 use super::teeth::{created_curves, plane, Built};
 use crate::frame::Frame;
 use crate::host::{Host, HostError};
+use gear_math::bearing::{built_hub, layout, length as bearing_length};
 use gear_math::centre::{bore_size, nut_slot, screw, screw_side_wall};
 use gear_math::dims::CylDims;
 use gear_math::pockets::{hole_diameter, pocket_radii, spoke_half_width};
@@ -36,7 +37,9 @@ pub fn build_centre(
     let targets: Vec<String> = std::iter::once(built.body.clone()).chain(built.extra_bodies.iter().cloned()).collect();
     let face_plane = plane(frame.origin, frame.x, frame.y);
 
-    if let Some((hub_d, hub_h)) = c.hub {
+    // a bearing too wide for the gear and its lip grows the hub (`gear_math::bearing::grown_hub`)
+    let hub = built_hub(spec);
+    if let Some((hub_d, hub_h)) = hub {
         let name = format!("{id} Hub");
         host.run(
             "solid.cylinder",
@@ -77,7 +80,30 @@ pub fn build_centre(
         built.features.push(name);
     }
 
-    if let (false, Some(screw), Some((hub_d, hub_h))) = (preview, screw(&c.set_screw), c.hub) {
+    // a bearing's pockets, each as deep as the bearing is wide, cut past a face they open
+    if let Some(layout) = layout(spec) {
+        let total = bearing_length(spec);
+        for (k, &(from, to)) in layout.pockets.iter().enumerate() {
+            let from = if from <= 0.0 { -OVERREACH } else { from };
+            let to = if to >= total { total + OVERREACH } else { to };
+            let name = if k == 0 { format!("{id} Bearing Pocket") } else { format!("{id} Bearing Pocket {}", k + 1) };
+            host.run(
+                "solid.cylinder",
+                json!({
+                    "diameter": layout.pocket_d,
+                    "height": to - from,
+                    "base": frame.point([0.0, 0.0, from]),
+                    "axis": frame.z,
+                    "operation": "cut",
+                    "targets": targets,
+                    "name": name,
+                }),
+            )?;
+            built.features.push(name);
+        }
+    }
+
+    if let (false, Some(screw), Some((hub_d, hub_h))) = (preview, screw(&c.set_screw), hub) {
         let screw_z = width + hub_h / 2.0;
         let hub_r = hub_d / 2.0;
         let name = format!("{id} Set Screw");
@@ -138,7 +164,7 @@ fn pockets(
 ) -> Result<(), HostError> {
     let c = &spec.centre;
     let bore_size = bore_size(&c.bore, spec.print.bore_oversize);
-    let hub_d = c.hub.map_or(0.0, |(d, _)| d);
+    let hub_d = built_hub(spec).map_or(0.0, |(d, _)| d);
     let (r_in, r_out) = pocket_radii(bore_size, hub_d, dims.root_r, c.rim_thickness);
     let count = match c.body {
         BodyStyle::Solid => return Ok(()),
@@ -224,6 +250,10 @@ fn bore_outline(host: &mut dyn Host, spec: &GearSpec) -> Result<(), HostError> {
                 "sketch.polygon.circumscribed",
                 json!({"center": centre, "diameter": across_flats + oversize, "sides": 6, "angle": 0.0}),
             )?;
+        }
+        (Bore::Bearing { size, .. }, _) => {
+            // the lip's hole; the pockets are cut after (`build_centre`)
+            host.run("sketch.circle.center", json!({"center": centre, "diameter": size.get().lip_hole}))?;
         }
         (Bore::None, _) => {}
     }
@@ -411,5 +441,61 @@ mod tests {
             };
             assert_eq!(count(3), count(12));
         }
+    }
+
+    fn on_bearing(size: gear_math::bearing::BearingSize, count: u32, face_width: f64) -> GearSpec {
+        let mut spec = with_bore(Bore::Bearing { size, count, fit: 0.1 }, 0.2);
+        spec.face_width = face_width;
+        spec.validate().unwrap();
+        spec
+    }
+
+    fn cylinders<'a>(calls: &'a [(String, Value)], name: &str) -> Vec<&'a Value> {
+        find(calls, "solid.cylinder").into_iter().filter(|p| p["name"].as_str().unwrap().starts_with(name)).collect()
+    }
+
+    #[test]
+    fn one_bearing_is_centred_and_pressed_in_from_below() {
+        use gear_math::bearing::BearingSize;
+        let mut b = built();
+        let calls = run_with(&on_bearing(BearingSize::B608, 1, 10.0), &mut b, false);
+        // the lip's hole through everything
+        let circle = find(&calls, "sketch.circle.center");
+        assert_eq!(circle.len(), 1);
+        assert_eq!(circle[0]["diameter"], 20.0);
+        // the pocket from past the lower face to the lip: the bearing sits 1.5 to 8.5
+        let pockets = cylinders(&calls, "g1 Bearing Pocket");
+        assert_eq!(pockets.len(), 1);
+        assert!((pockets[0]["diameter"].as_f64().unwrap() - 22.1).abs() < 1e-12);
+        assert_eq!(pockets[0]["base"], json!([0.0, 0.0, -1.0]));
+        assert!((pockets[0]["height"].as_f64().unwrap() - 9.5).abs() < 1e-12);
+        assert_eq!(pockets[0]["operation"], "cut");
+        assert_eq!(b.features, vec!["g1 Bore", "g1 Bearing Pocket"]);
+        assert!(cylinders(&calls, "g1 Hub").is_empty());
+    }
+
+    #[test]
+    fn two_bearings_open_on_both_faces() {
+        use gear_math::bearing::BearingSize;
+        let calls = run(&on_bearing(BearingSize::B625, 2, 12.0));
+        let pockets = cylinders(&calls, "g1 Bearing Pocket");
+        assert_eq!(pockets.len(), 2);
+        assert_eq!((pockets[0]["base"][2].as_f64().unwrap(), pockets[0]["height"].as_f64().unwrap()), (-1.0, 6.0));
+        assert_eq!((pockets[1]["base"][2].as_f64().unwrap(), pockets[1]["height"].as_f64().unwrap()), (7.0, 6.0));
+        assert_eq!(pockets[1]["name"], "g1 Bearing Pocket 2");
+    }
+
+    #[test]
+    fn a_short_gear_gets_a_hub_for_its_bearing() {
+        use gear_math::bearing::BearingSize;
+        let calls = run(&on_bearing(BearingSize::B608, 1, 5.0));
+        let hub = cylinders(&calls, "g1 Hub");
+        assert_eq!(hub.len(), 1);
+        assert!((hub[0]["diameter"].as_f64().unwrap() - 26.1).abs() < 1e-12);
+        assert!((hub[0]["height"].as_f64().unwrap() - 3.2).abs() < 1e-12);
+        assert_eq!(hub[0]["base"], json!([0.0, 0.0, 5.0]));
+        // the bearing from the lower face, the lip 1.2 mm at the hub's top
+        let pocket = cylinders(&calls, "g1 Bearing Pocket")[0];
+        assert_eq!((pocket["base"][2].as_f64().unwrap(), pocket["height"].as_f64().unwrap()), (-1.0, 8.0));
     }
 }
