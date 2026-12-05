@@ -59,12 +59,20 @@ pub(crate) fn described(entry: &str, field: &str) -> Option<String> {
             "{}, ending {KEYWAY_HUB_MARGIN} mm inside the hub, 1 module under the roots, or {WORM_CORE_WALL_MIN} mm under a worm's thread",
             ranges::ABOVE_ZERO.text()
         ),
-        "hub_diameter" => format!("more than the bore + {HUB_OVER_BORE} mm, at most the root diameter"),
+        "hub_diameter" => format!(
+            "more than the bore + {HUB_OVER_BORE} mm, a bearing's pocket + {} mm, at most the root diameter",
+            2.0 * gear_math::bearing::POCKET_WALL_MIN
+        ),
         "hub_height" => ranges::ABOVE_ZERO.text(),
         "body_count" => ranges::BODY_COUNT.text(),
         "web_thickness" => "at least 0 and less than the face width".into(),
         "backlash" => ranges::BACKLASH.text(),
         "bore_oversize" => ranges::BORE_OVERSIZE.text(),
+        "bearing_fit" => format!(
+            "{}, leaving 1 module and {} mm under the roots",
+            ranges::BEARING_FIT.text(),
+            gear_math::bearing::POCKET_WALL_MIN
+        ),
         "tooth_chamfer" => format!("at least 0, under {CHAMFER_PER_MODULE} module and half the face width"),
         "pos_x" | "pos_y" | "pos_z" | "angle" => any,
         "gap" => ranges::GAP.text(),
@@ -124,6 +132,7 @@ fn the_fixed_bounds_are_the_rules_validate_applies() {
         "body_count" | "web_thickness" => json!({"body_style": "holes"}),
         "starts" | "thread_share" => json!({"type": "worm"}),
         "face_width" => json!({"bore_type": "none"}),
+        "bearing_fit" => json!({"bore_type": "bearing"}),
         _ => json!({}),
     };
     let fixed = [
@@ -138,6 +147,7 @@ fn the_fixed_bounds_are_the_rules_validate_applies() {
         ("groove_width", Range::new(End::Incl(GROOVE_WIDTH_MIN), End::Open, Unit::Mm)),
         ("backlash", ranges::BACKLASH),
         ("bore_oversize", ranges::BORE_OVERSIZE),
+        ("bearing_fit", ranges::BEARING_FIT),
         ("tooth_chamfer", Range::new(End::Incl(0.0), End::Open, Unit::Mm)),
         ("web_thickness", Range::new(End::Incl(0.0), End::Open, Unit::Mm)),
         ("body_count", ranges::BODY_COUNT),

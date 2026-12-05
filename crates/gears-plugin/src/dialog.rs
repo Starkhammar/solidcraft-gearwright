@@ -712,14 +712,21 @@ fn edit_id(values: &Value) -> Option<&str> {
     values.get("gear_id").and_then(Value::as_str)
 }
 
-/// The reply that says nothing: empty hints on the fields the hook writes, so a hint it gave
-/// before is cleared (Mate's Teeth and Ratio, Edit's Teeth), and nothing for any other entry.
+/// The reply without the design: empty hints on the fields the hook writes, so a hint it gave
+/// before is cleared (Mate's Teeth and Ratio, Edit's Teeth); for Create and Edit Gear the ball
+/// bearings that fit the gear in the dialog (`create_bearing_fields`, which reads only the
+/// dialog); nothing for any other entry.
 pub fn empty_reply(entry: &str, values: &Value) -> Value {
     match entry {
         "mate" => json!({"teeth": {"hint": ""}, "ratio": {"hint": ""}}),
-        "create" if edit_id(values).is_some() => json!({"teeth": {"hint": ""}}),
+        "create" if edit_id(values).is_some() => {
+            let mut reply = json!({"teeth": {"hint": ""}});
+            create_bearing_fields(values, &mut reply);
+            reply
+        }
         "create" => {
             let mut reply = create_worm_patch(values).unwrap_or_else(|| json!({}));
+            create_bearing_fields(values, &mut reply);
             // a worm wheel is made by Mate Gear from its worm (Create's own refusal says so); but
             // a dialog already on Worm wheel keeps it (the Edit form of a wheel, should the app not
             // pass its gear_id): the list never leaves out the value the dialog holds unless the
@@ -788,6 +795,119 @@ fn covers_words(worm: &GearSpec) -> String {
     }
 }
 
+/// The ball bearings the gear `spec` (its centre aside) takes, for the dialog's `values`: Bore
+/// offers Ball bearing only when one fits ([`gear_math::bearing::size_fits`]); with it chosen,
+/// Bearing offers those that fit, the reason for the rest as its hint, and Bearings offers two
+/// only where they fit the gear's length ([`gear_math::bearing::two_fit`]). Nothing is narrowed
+/// for a gear that is invalid without its bore (its root circle cannot be judged) or of a type
+/// without a bore. `allow_same`: Mate's Bore, which also offers the picked gear's.
+fn bearing_fields(spec: &GearSpec, values: &Value, allow_same: bool, reply: &mut Value) {
+    use gear_math::bearing::{fit_range, size_fits, two_fit, two_length, wall_under_roots, BearingSize};
+    use gear_math::spec::{Bore, SetScrew};
+    if gear_math::bearing::type_takes_bearing(&spec.gear_type).is_err() {
+        return;
+    }
+    let mut plain = spec.clone();
+    plain.centre.bore = Bore::None;
+    plain.centre.keyway = None;
+    plain.centre.set_screw = SetScrew::None;
+    plain.centre.nut_trap = false;
+    plain.centre.body = gear_math::spec::BodyStyle::Solid;
+    // a worm wheel's bore is judged on its plain helical wheel (the strong wheel's own checks are dear)
+    let judged = if plain.gear_type == GearType::WormWheel { gear_math::worm::plain_wheel(&plain).validate() } else { plain.validate() };
+    if judged.is_err() {
+        return;
+    }
+    let fits: Vec<BearingSize> = BearingSize::ALL.into_iter().filter(|s| size_fits(&plain, *s).is_ok()).collect();
+    let bore_type = text(values, "bore_type", if allow_same { "same" } else { "round" });
+    let wall = gear_math::ranges::number(wall_under_roots(&plain));
+    if fits.is_empty() {
+        let mut offered: Vec<&str> = if allow_same { vec!["same"] } else { Vec::new() };
+        offered.extend(["none", "round", "d", "hex"]);
+        let hint = format!("No ball bearing fits this gear: the smallest needs {wall} mm of the gear round it under the roots");
+        reply["bore_type"] = json!({"choices": offered, "hint": cut(&hint)});
+        return;
+    }
+    if bore_type != "bearing" {
+        return;
+    }
+    let codes: Vec<&str> = fits.iter().map(|s| s.code()).collect();
+    let left_out: Vec<&str> = BearingSize::ALL.iter().filter(|s| !fits.contains(s)).map(|s| s.code()).collect();
+    let hint = if left_out.is_empty() {
+        String::new()
+    } else {
+        format!("Too large for this gear ({wall} mm of the gear round the pocket under the roots): {}", left_out.join(", "))
+    };
+    let default = if fits.contains(&crate::params::BEARING_DEFAULT) { crate::params::BEARING_DEFAULT } else { *fits.last().expect("not empty") };
+    reply["bearing"] = json!({"choices": codes, "default": default.code(), "hint": cut(&hint)});
+    // the bearing the dialog holds, or the default where it holds one left out
+    let held = values.get("bearing").and_then(Value::as_str).and_then(BearingSize::from_code).filter(|s| fits.contains(s)).unwrap_or(default);
+    let mut sized = plain.clone();
+    sized.centre.bore = Bore::Bearing { size: held, count: 2, fit: 0.0 };
+    if two_fit(&sized, held) {
+        reply["bearing_count"] = json!({"choices": ["one", "two"], "hint": ""});
+    } else {
+        let hint = format!(
+            "Two {} bearings need the gear and its hub at least {} mm long",
+            held.code(),
+            gear_math::ranges::number(two_length(held))
+        );
+        reply["bearing_count"] = json!({"choices": ["one"], "default": "one", "hint": cut(&hint)});
+    }
+    // the fit's range where the room under the roots narrows it
+    if let Some(range) = fit_range(&plain, held).filter(|r| r != &gear_math::ranges::BEARING_FIT) {
+        reply["bearing_fit"] = json!({"hint": cut(&format!("For a {} in this gear: {}", held.code(), range.text()))});
+    }
+}
+
+/// The gear Create Gear (or Edit Gear) would make with the dialog's `values`, as far as the
+/// bearing rules read it.
+fn create_bearing_fields(values: &Value, reply: &mut Value) {
+    if let Ok(p) = crate::params::read_create(values) {
+        bearing_fields(&p.spec, values, false, reply);
+    }
+}
+
+/// Mate Gear's partner as far as the bearing rules read it: of the picked gear's module (on the
+/// same shaft, the dialog's), the dialog's teeth, the picked gear's type unless the dialog
+/// chooses one, the dialog's face width if it has its own, Auto shift. Not for a worm drive or a
+/// partner sized by ratio (Mate refuses a bearing that does not fit on Bearing).
+fn mate_bearing_fields(design: &Design, values: &Value, reply: &mut Value) {
+    let Some(id) = picked_id(design, values) else { return };
+    let Some(picked) = design.gears.get(id.as_str()) else { return };
+    let relation = text(values, "relation", "meshes");
+    if relation == "worm_drive" {
+        // a picked wheel's partner is a worm, which takes no bearing
+        if picked.spec.gear_type != "worm" {
+            let hint = cut(&capitalised(gear_math::bearing::WORM_TAKES_NO_BEARING));
+            reply["bore_type"] = json!({"choices": ["same", "none", "round", "d", "hex"], "hint": hint});
+        }
+        return;
+    }
+    if text(values, "size_by", "teeth") == "ratio" && relation != "same_shaft" {
+        return;
+    }
+    let Ok(params) = crate::mate_params::parse_mate(values) else { return };
+    let crate::mate_params::Size::Teeth(teeth) = params.size else { return };
+    let Some(kind) = picked.spec.kind() else { return };
+    let gear_type = params.gear_type.clone().unwrap_or(kind.gear_type);
+    if !matches!(gear_type, GearType::Spur | GearType::Helical | GearType::Herringbone | GearType::DoubleHelical) {
+        return;
+    }
+    let same_shaft = relation == "same_shaft";
+    let spec = GearSpec {
+        gear_type,
+        module: if same_shaft { params.free.module } else { picked.spec.module },
+        teeth,
+        face_width: params.face_width.unwrap_or(picked.spec.face_width),
+        helix_angle_deg: picked.spec.helix_angle,
+        shift: gear_math::spec::ShiftMode::Auto,
+        centre: params.centre.clone(),
+        ..GearSpec::default()
+    };
+    bearing_fields(&spec, values, true, reply);
+}
+
 /// The hook's reply for `entry` with the dialog's `values`, the text of the design's
 /// `storage.get` reply and, for Edit Gear, of `component.list {compact: true}`.
 pub fn update_fields(entry: &str, values: &Value, storage: &str, components: Option<&str>, joint_list: &mut dyn FnMut() -> Option<String>) -> Value {
@@ -834,6 +954,7 @@ pub fn update_fields(entry: &str, values: &Value, storage: &str, components: Opt
             }
             worm_drive_fields(&design, values, &mut reply);
             worm_lengths(&design, values, &dialog_relation, &mut reply);
+            mate_bearing_fields(&design, values, &mut reply);
         }
         "create" => {
             let Some(id) = edit_id(values) else { return reply };
@@ -1801,6 +1922,75 @@ mod tests {
         assert_eq!(empty_reply("create", &json!({"gear_id": "g1"})), json!({"teeth": {"hint": ""}}));
         assert_eq!(empty_reply("create", &json!({})), create_types());
         assert_eq!(empty_reply("list", &json!({})), json!({}));
+    }
+
+    fn create(values: Value) -> Value {
+        let reply = update_fields("create", &values, "", None, &mut || None);
+        check_reply("create", &values, &reply);
+        reply
+    }
+
+    /// Create offers the bearings that fit the gear in the dialog, says why the rest are left
+    /// out, offers two only where they fit, and leaves Ball bearing out of Bore where none fits;
+    /// every bearing it offers Create accepts, every one it leaves out Create refuses.
+    #[test]
+    fn create_offers_the_bearings_that_fit() {
+        // m1 z15: only the 10 mm bearings (623, MR105), with 1.2 mm round them
+        let small = json!({"module": 1, "teeth": 15, "face_width": 8, "profile_shift_mode": "none", "bore_type": "bearing", "bearing": "623"});
+        let reply = create(small.clone());
+        assert_eq!(reply["bearing"]["choices"], json!(["623", "MR105"]));
+        assert_eq!(reply["bearing"]["default"], "MR105");
+        assert_eq!(
+            reply["bearing"]["hint"],
+            "Too large for this gear (1.2 mm of the gear round the pocket under the roots): 624, 625, 626, 688, 608, 6000, 6001"
+        );
+        assert_eq!(reply["bearing_count"], json!({"choices": ["one"], "default": "one", "hint": "Two 623 bearings need the gear and its hub at least 9 mm long"}));
+        assert_eq!(reply["bearing_fit"]["hint"], "For a 623 in this gear: 0 to 0.1 mm");
+        for code in gear_math::bearing::BearingSize::ALL.map(|s| s.code()) {
+            let mut v = small.clone();
+            v["bearing"] = json!(code);
+            let offered = reply["bearing"]["choices"].as_array().unwrap().contains(&json!(code));
+            let taken = crate::params::parse_create(&v);
+            assert_eq!(taken.is_ok(), offered, "{code}: {taken:?}");
+            if let Err(e) = taken {
+                assert_eq!(e.field, "bearing");
+            }
+        }
+        // the default gear takes them all, and two 608 at 15 mm
+        let reply = create(json!({"bore_type": "bearing"}));
+        assert_eq!(reply["bearing"]["choices"].as_array().unwrap().len(), 9);
+        assert_eq!(reply["bearing"]["hint"], "");
+        assert_eq!(reply["bearing_count"]["choices"], json!(["one"]));
+        let reply = create(json!({"bore_type": "bearing", "face_width": 15}));
+        assert_eq!(reply["bearing_count"], json!({"choices": ["one", "two"], "hint": ""}));
+        assert!(reply.get("bearing_fit").is_none());
+        // a gear no bearing fits: Bore without Ball bearing, and why
+        let reply = create(json!({"module": 1, "teeth": 12}));
+        assert_eq!(reply["bore_type"]["choices"], json!(["none", "round", "d", "hex"]));
+        assert!(reply["bore_type"]["hint"].as_str().unwrap().starts_with("No ball bearing fits this gear"));
+        // a ring or a gear that is invalid without its bore: nothing narrowed
+        assert!(create(json!({"type": "ring", "bore_type": "bearing"})).get("bearing").is_none());
+        assert!(create(json!({"teeth": 2, "bore_type": "bearing"})).get("bearing").is_none());
+    }
+
+    /// Mate narrows the partner's bearings as Create would for a gear of the picked gear's module
+    /// and the dialog's teeth.
+    #[test]
+    fn mate_offers_the_bearings_that_fit_the_partner() {
+        let s = storage(&[("g1", json!({"teeth": 20}))], &[]);
+        let reply = mate(json!({"gear_id": "g1", "teeth": 12, "bore_type": "bearing", "bearing": "623"}), &s);
+        let choices: Vec<&str> = reply["bearing"]["choices"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+        // z12 at Auto shift: roots 20.2 mm across, 16.2 mm of room
+        assert_eq!(choices, ["623", "624", "MR105", "625", "688"]);
+        let reply = mate(json!({"gear_id": "g1", "teeth": 40, "bore_type": "bearing"}), &s);
+        assert_eq!(reply["bearing"]["choices"].as_array().unwrap().len(), 9);
+        // the picked gear's bore, or another: nothing about bearings
+        assert!(mate(json!({"gear_id": "g1", "teeth": 40}), &s).get("bearing").is_none());
+        // a worm made for a picked wheel takes none
+        let s = storage(&[("g1", json!({"type": "helical", "teeth": 40, "helix_angle": 5.710593}))], &[]);
+        let reply = mate(json!({"gear_id": "g1", "relation": "worm_drive"}), &s);
+        assert_eq!(reply["bore_type"]["choices"], json!(["same", "none", "round", "d", "hex"]));
+        assert_eq!(reply["bore_type"]["hint"], "A worm is turned by its shaft, so it is fixed to it: it takes no ball bearing");
     }
 
     #[test]
