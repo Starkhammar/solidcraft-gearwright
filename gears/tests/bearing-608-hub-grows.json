@@ -1,0 +1,52 @@
+{
+  "description": "A bearing wider than the gear: m2 z20 5 wide (V0 = 6130.608 measured on solidcraft-cli 0.55.0) on one 608 (7 wide) needs 7 + 0.8 mm: a hub is added on the upper face, 26.1 across (the pocket and 2 mm, 1 module, round it) and 3.2 high (a lip of 1.2 mm, LIP_GROWN), the pocket from the lower face to 7, the lip 7 to 8.2: V0 + pi 13.05^2 3.2 - pi 11.05^2 7 - pi 10^2 1.2 = 4780.510. The reply says so.",
+  "entry": "create",
+  "params": {
+    "face_width": 5,
+    "backlash": 0,
+    "root_fillet": false,
+    "profile_shift_mode": "none",
+    "bore_type": "bearing",
+    "bearing": "608"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "warnings": [
+          {
+            "code": "hub_grown",
+            "message": "the 608 bearing is wider than the gear: a hub was added, 3.2 mm high and 26.1 mm across, so that a lip holds it"
+          },
+          {
+            "code": "bearing",
+            "message": "for this gear buy one 608 bearing (8 x 22 x 7 mm) and an M8 bolt; put a washer at most 12.1 mm across, more than 1.2 mm thick, on each side against the inner ring, so that the inner ring, not the gear, rubs the frame"
+          }
+        ]
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4780.51
+      },
+      "bodies": [
+        {
+          "name": "g1 Gear",
+          "bbox": {
+            "min": [
+              -22,
+              -22,
+              0
+            ],
+            "max": [
+              22,
+              22,
+              8.2
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.001
+  }
+}

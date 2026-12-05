@@ -1,0 +1,29 @@
+{
+  "description": "Edit switches bore types back: bearing-608-spur.sc (bearing-608-spur.json's gear, saved by solidcraft-cli 0.55.0) rebuilt with a round 5 mm bore, cut 5.2: V0 - pi 2.6^2 10 = 12048.685; the pockets and the lip are gone.",
+  "entry": "create",
+  "params": {
+    "gear_id": "g1",
+    "backlash": 0,
+    "root_fillet": false,
+    "profile_shift_mode": "none",
+    "bore_type": "round",
+    "bore_diameter": 5
+  },
+  "design": "bearing-608-spur.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "gear": "g1",
+        "body": "g1 Gear",
+        "warnings": []
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 12048.685
+      }
+    },
+    "tolerance": 0.001
+  }
+}

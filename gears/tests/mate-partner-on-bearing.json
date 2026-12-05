@@ -1,0 +1,25 @@
+{
+  "description": "Mate a partner on a 608 beside the default spur of spur-base.sc: 30 teeth, meshed and checked as any partner (the mesh check runs on the teeth); its reply names the bearing.",
+  "entry": "mate",
+  "params": {
+    "gear_id": "g1",
+    "relation": "meshes",
+    "size_by": "teeth",
+    "type": "same",
+    "teeth": 30,
+    "bore_type": "bearing",
+    "bearing": "608"
+  },
+  "design": "spur-base.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "gear": "g2",
+        "relation": "meshes"
+      }
+    },
+    "model": {
+      "body_count": 2
+    }
+  }
+}

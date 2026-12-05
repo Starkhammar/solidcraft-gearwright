@@ -1,0 +1,12 @@
+{
+  "description": "A worm takes no ball bearing (it is turned by its shaft): Create's Bore leaves it out for a worm, so SolidCraft refuses a script's choice before Gearwright runs (\"is not an available choice\") (Gearwright's own refusal: \"a worm is turned by its shaft, so it is fixed to it: it takes no ball bearing\").",
+  "entry": "create",
+  "params": {
+    "type": "worm",
+    "bore_type": "bearing"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "is not an available choice"
+  }
+}

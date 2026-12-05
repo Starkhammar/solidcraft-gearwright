@@ -1,0 +1,28 @@
+{
+  "description": "Edit switches bore types: one-spur.sc's g1 rebuilt with a 608 instead of its bore (backlash 0, no fillet, no shift): as bearing-608-spur.json, 8529.249.",
+  "entry": "create",
+  "params": {
+    "gear_id": "g1",
+    "backlash": 0,
+    "root_fillet": false,
+    "profile_shift_mode": "none",
+    "bore_type": "bearing",
+    "bearing": "608"
+  },
+  "design": "one-spur.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "gear": "g1",
+        "body": "g1 Gear"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 8529.249
+      }
+    },
+    "tolerance": 0.001
+  }
+}

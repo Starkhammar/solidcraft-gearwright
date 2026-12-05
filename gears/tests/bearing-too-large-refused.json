@@ -1,0 +1,16 @@
+{
+  "description": "A bearing that leaves too little under the roots is not offered: for m1 z15 the dialog hook offers only the 623 and the MR105, so SolidCraft refuses a script's 624 before Gearwright runs, naming the field (Gearwright's own refusal behind it, \"a 624 bearing (13 mm across) needs 1.2 mm of the gear round it under the roots: choose a smaller bearing, or a larger gear\", is pinned by the native tests).",
+  "entry": "create",
+  "params": {
+    "module": 1,
+    "teeth": 15,
+    "face_width": 8,
+    "profile_shift_mode": "none",
+    "bore_type": "bearing",
+    "bearing": "624"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "`bearing` is outside the dialog hook's available choices"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "description": "List reads a gear on a ball bearing as any other.",
+  "entry": "list",
+  "params": {},
+  "design": "bearing-608-spur.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "gears": [
+          {
+            "gear": "g1"
+          }
+        ]
+      }
+    }
+  }
+}

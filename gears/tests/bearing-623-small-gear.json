@@ -1,0 +1,23 @@
+{
+  "description": "Ball bearing in a small gear: m1 z15 8 wide (V0 = 1364.799 measured on solidcraft-cli 0.55.0 without a bore) on one 623 (3 x 10 x 4): its pocket 10.1 across leaves 1.2 mm under the 12.5 mm roots (the least wall, POCKET_WALL_MIN); centred, 2 to 6, the pocket from the lower face to 6, the lip 6 to 8 with a hole of 8.8 (SKF Da max): V0 - pi 5.05^2 6 - pi 4.4^2 2 = 762.446.",
+  "entry": "create",
+  "params": {
+    "module": 1,
+    "teeth": 15,
+    "face_width": 8,
+    "backlash": 0,
+    "root_fillet": false,
+    "profile_shift_mode": "none",
+    "bore_type": "bearing",
+    "bearing": "623"
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 762.446
+      }
+    },
+    "tolerance": 0.001
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "description": "A fit that would leave less than the wall under the roots is refused by Gearwright with the range for this gear and bearing: m1 z15 on a 623 has room for a pocket 10.1 across, so a fit of 0.2 is refused, 0 to 0.1 offered.",
+  "entry": "create",
+  "params": {
+    "module": 1,
+    "teeth": 15,
+    "face_width": 8,
+    "profile_shift_mode": "none",
+    "bore_type": "bearing",
+    "bearing": "623",
+    "bearing_fit": 0.2
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "Bearing fit 0.2 mm is too large for a 623 bearing in this gear: use 0 to 0.1 mm (1.2 mm of the gear round the pocket under the roots)."
+  }
+}
