@@ -905,12 +905,13 @@ pub(crate) mod tests {
             assert_eq!(lofts, usize::from(!preview));
             host.calls.len()
         };
-        assert_eq!(count(&heavy, false), 63);
-        assert_eq!(count(&bare, false), 53);
+        // (one of them document.inspect, for the ids of the old wheel's `g1 Bore` sketch and cut)
+        assert_eq!(count(&heavy, false), 64);
+        assert_eq!(count(&bare, false), 54);
         let mut z24 = heavy.clone();
         z24["teeth"] = json!(24);
-        assert_eq!(count(&z24, false), 63);
-        assert!(count(&heavy, true) < 63);
+        assert_eq!(count(&z24, false), 64);
+        assert!(count(&heavy, true) < 64);
     }
 
     #[test]
@@ -1310,11 +1311,18 @@ pub(crate) mod tests {
         assert_eq!(execute(&mut host, "edit", &body_pick("g1 Gear")), Err(EntryError::Host(refusal)));
     }
 
+    /// The design's timeline as `document.inspect` gives it (id, name, type), asked of a copy
+    /// of the fake so that no call is recorded.
+    fn timeline_of(host: &FakeHost) -> Vec<Value> {
+        host.clone().run("document.inspect", json!({"timeline": "summary", "bodies": false})).unwrap()["timeline"].as_array().unwrap().clone()
+    }
+
     #[test]
     fn rebuild_keeps_joint_and_placement_and_renames_component() {
         let mut host = FakeHost::default();
         execute(&mut host, "create", &json!({"pos_x": 30})).unwrap();
         let before = Store::load(&mut host).unwrap().gears["g1"].clone();
+        let timeline = timeline_of(&host);
         host.calls.clear();
         let reply = execute(&mut host, "create", &json!({"gear_id": "g1", "face_width": 20, "teeth": 30, "pos_x": 99, "axis": "X"})).unwrap();
 
@@ -1323,9 +1331,14 @@ pub(crate) mod tests {
             assert!(!order.contains(&absent), "{absent} in {order:?}");
         }
         assert_eq!(find(&host, "component.activate"), [&json!({"component": "Spur m2 z20"})]);
-        assert_eq!(find(&host, "timeline.delete"), [&json!({"features": ["g1 Teeth", "g1 Bore", "g1 Profile", "g1 Bore"]})]);
+        // `g1 Bore` names a sketch and a cut: those two go by the ids document.inspect gives
+        // (SolidCraft 0.64 refuses a shared name), the others by name
+        let id = |name: &str, kind: &str| json!(timeline.iter().find(|f| f["name"] == name && f["type"] == kind).unwrap()["id"]);
+        let deleted = json!({"features": ["g1 Teeth", id("g1 Bore", "ExtrudeFeature"), "g1 Profile", id("g1 Bore", "Sketch")]});
+        assert_eq!(find(&host, "timeline.delete"), [&deleted]);
         let at = |c: &str| order.iter().position(|o| *o == c).unwrap();
-        assert!(at("component.activate") < at("timeline.delete"));
+        assert!(at("component.activate") < at("document.inspect"));
+        assert!(at("document.inspect") + 1 == at("timeline.delete"));
         assert!(at("timeline.delete") < at("sketch.create"));
         let last_feature = order.iter().rposition(|c| c.starts_with("solid.")).unwrap();
         assert!(last_feature < at("component.activate.parent"));
@@ -1807,11 +1820,14 @@ pub(crate) mod tests {
         execute(&mut host, "create", &json!({})).unwrap();
         let user = FakeComponent { name: "Spur m2 z20".into(), id: 100, occurrence_id: 101, features: vec!["Extrude1".into()], ..FakeComponent::default() };
         host.parts.insert(0, user);
+        let timeline = timeline_of(&host);
         host.calls.clear();
         execute(&mut host, "create", &json!({"gear_id": "g1", "face_width": 12})).unwrap();
         assert_eq!(find(&host, "component.activate"), [&json!({"component": 2})]);
         let deleted = find(&host, "timeline.delete")[0]["features"].as_array().unwrap();
-        assert!(!deleted.is_empty() && deleted.iter().all(|n| n.as_str().unwrap().starts_with("g1 ")), "{deleted:?}");
+        // by name, or by id for `g1 Bore` (sketch and cut), never the user's Extrude1
+        let name = |n: &Value| n.as_str().map(String::from).unwrap_or_else(|| timeline.iter().find(|f| f["id"] == *n).unwrap()["name"].as_str().unwrap().to_string());
+        assert!(!deleted.is_empty() && deleted.iter().all(|n| name(n).starts_with("g1 ")), "{deleted:?}");
         assert_eq!(host.parts[0].features, ["Extrude1"]);
         assert!(host.parts[1].features.contains(&"g1 Teeth".to_string()));
     }
@@ -2261,8 +2277,13 @@ pub(crate) mod tests {
             let names = |h: &FakeHost| h.root_sketches.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>();
             assert_eq!(names(&with), ["Manual Text"], "{}", last.0);
             assert_eq!(names(&without), ["Manual Text"]);
-            // without a page, removal asks SolidCraft nothing
-            assert!(!commands(&without).contains(&"document.inspect"), "{}", last.0);
+            // without a page, removal asks SolidCraft nothing: a document.inspect is a rebuild's,
+            // for the ids of the old gear's features (`g1 Bore` names its sketch and its cut),
+            // right before their timeline.delete
+            let order = commands(&without);
+            let asked: Vec<usize> = order.iter().enumerate().filter(|(_, c)| **c == "document.inspect").map(|(i, _)| i).collect();
+            assert!(asked.iter().all(|i| order.get(i + 1) == Some(&"timeline.delete")), "{} {order:?}", last.0);
+            assert_eq!(asked.len(), usize::from(last.0 == "create" && last.1.get("gear_id").is_some()), "{} {order:?}", last.0);
         }
     }
 

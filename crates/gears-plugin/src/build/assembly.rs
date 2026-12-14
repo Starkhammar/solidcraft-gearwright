@@ -213,20 +213,71 @@ pub fn component_frame_from(list: &Value, id: &str, record: &GearRecord) -> Resu
 /// Deletes the gear's features and sketches, which takes its body with them; the component, its
 /// placement and the joint stay. The gear's component must be active. Only what is still in the
 /// component is deleted, so a feature the user deleted by hand does not fail the rebuild.
+///
+/// Each is named by its name when no other feature, sketch or plane of the design has it, else
+/// by its numeric id: SolidCraft 0.64 refuses a name two features share ("ambiguous feature `g1
+/// Bore`: the features 5, 6 have that name. Use its numeric id"), and every gear with a bore
+/// has a sketch and a cut both named `g<n> Bore` (a gear made by any version: the record holds
+/// the names). The ids come from one `document.inspect` (its timeline summary: id, name, type),
+/// asked only when a name is shared; a sketch is told from a feature by its type. A name that
+/// still fits several (the user named another feature like it) is refused before anything is
+/// deleted.
 pub fn remove_geometry(host: &mut dyn Host, id: &str, record: &GearRecord) -> Result<(), HostError> {
     let list = host.run("component.list", json!({}))?;
     let part = find_component(&list, id, record)?;
     let has = |key: &str, name: &str| part[key].as_array().is_some_and(|names| names.iter().any(|n| n == name));
-    // A name shared by a sketch and its feature ("g1 Bore") is listed twice and both go.
-    let names: Vec<&String> = record
+    // (name, is a sketch): a name shared by a sketch and its feature ("g1 Bore") is listed twice
+    // and both go.
+    let doomed: Vec<(&str, bool)> = record
         .features
         .iter()
         .filter(|f| has("features", f))
-        .chain(record.sketches.iter().filter(|s| has("sketches", s)))
+        .map(|f| (f.as_str(), false))
+        .chain(record.sketches.iter().filter(|s| has("sketches", s)).map(|s| (s.as_str(), true)))
         .collect();
-    if !names.is_empty() {
-        host.run("timeline.delete", json!({"features": names}))?;
+    if doomed.is_empty() {
+        return Ok(());
     }
+    // How many of the design's features, sketches and planes have the name.
+    let named = |name: &str| -> usize {
+        components(&list)
+            .flat_map(|c| ["features", "sketches", "construction"].map(|key| &c[key]))
+            .filter_map(Value::as_array)
+            .map(|names| names.iter().filter(|n| *n == name).count())
+            .sum()
+    };
+    let targets: Vec<Value> = if doomed.iter().all(|(name, _)| named(name) <= 1) {
+        doomed.iter().map(|(name, _)| json!(name)).collect()
+    } else {
+        let reply = host.run("document.inspect", json!({"timeline": "summary", "bodies": false}))?;
+        let timeline = reply["timeline"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let mut targets = Vec::with_capacity(doomed.len());
+        for (name, sketch) in &doomed {
+            if named(name) <= 1 {
+                targets.push(json!(name));
+                continue;
+            }
+            let ids: Vec<u64> = timeline
+                .iter()
+                .filter(|f| f["name"] == *name && (f["type"] == "Sketch") == *sketch)
+                .filter_map(|f| f["id"].as_u64())
+                .collect();
+            let kind = if *sketch { "sketch" } else { "feature" };
+            match ids.as_slice() {
+                [one] => targets.push(json!(one)),
+                [] => return Err(failed(format!("the {kind} {name} of gear {id} is not in the design's timeline"))),
+                several => {
+                    let ids: Vec<String> = several.iter().map(u64::to_string).collect();
+                    return Err(failed(format!(
+                        "the design has several {kind}s named {name} (ids {}) and none can be told to be gear {id}'s: rename the one that is not the gear's",
+                        ids.join(", ")
+                    )));
+                }
+            }
+        }
+        targets
+    };
+    host.run("timeline.delete", json!({"features": targets}))?;
     Ok(())
 }
 
@@ -491,31 +542,79 @@ mod tests {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
         let mut host = FakeHost::default();
         host.parts = vec![
-            FakeComponent { name: "Other".into(), features: names(&["g1 Teeth"]), ..FakeComponent::default() },
+            // as SolidCraft 0.64 names a pasted copy's features
+            FakeComponent { name: "Other".into(), features: names(&["g1 Teeth (2)"]), ..FakeComponent::default() },
             FakeComponent { name: "Spur m2 z20".into(), features: names(features), sketches: names(sketches), ..FakeComponent::default() },
         ];
         host
     }
 
+    /// The ids of the timeline's features named `name`, sketch first, as document.inspect gives
+    /// them (asked of a copy of the fake: no call recorded).
+    fn ids_of(host: &FakeHost, name: &str) -> Vec<Value> {
+        let reply = host.clone().run("document.inspect", json!({"timeline": "summary", "bodies": false})).unwrap();
+        let mut found: Vec<&Value> = reply["timeline"].as_array().unwrap().iter().filter(|f| f["name"] == name).collect();
+        found.sort_by_key(|f| f["type"] != "Sketch");
+        found.iter().map(|f| f["id"].clone()).collect()
+    }
+
+    /// The record's names, as a design made by Gearwright 0.5.0 and earlier holds them: the bore's
+    /// sketch and its cut are both `g1 Bore`. SolidCraft 0.64 refuses that name in a delete
+    /// ("ambiguous feature `g1 Bore`: the features 5, 6 have that name. Use its numeric id", as
+    /// the fake does): those two go by the ids of one document.inspect, the rest by name, in one
+    /// step.
     #[test]
     fn remove_geometry_deletes_features_and_sketches_in_one_step() {
         let mut host = design(&["g1 Teeth", "g1 Bore"], &["g1 Profile", "g1 Bore"]);
+        let bore = ids_of(&host, "g1 Bore");
+        assert_eq!(bore.len(), 2);
+        let refused = host.clone().run("timeline.delete", json!({"features": ["g1 Teeth", "g1 Bore", "g1 Profile", "g1 Bore"]})).unwrap_err();
+        assert!(refused.message.contains("ambiguous feature `g1 Bore`") && refused.message.contains("Use its numeric id"), "{}", refused.message);
         remove_geometry(&mut host, "g1", &record()).unwrap();
         assert_eq!(
             host.calls,
             [
                 ("component.list".to_string(), json!({})),
-                ("timeline.delete".to_string(), json!({"features": ["g1 Teeth", "g1 Bore", "g1 Profile", "g1 Bore"]})),
+                ("document.inspect".to_string(), json!({"timeline": "summary", "bodies": false})),
+                ("timeline.delete".to_string(), json!({"features": ["g1 Teeth", bore[1], "g1 Profile", bore[0]]})),
             ]
         );
+        let gear = &host.parts[1];
+        assert!(gear.features.is_empty() && gear.sketches.is_empty(), "{gear:?}");
+        assert_eq!(host.parts[0].features, ["g1 Teeth (2)"]);
+    }
+
+    /// Without a shared name nothing is asked: the delete goes by name, as before.
+    #[test]
+    fn remove_geometry_names_what_no_other_feature_is_called() {
+        let mut host = design(&["g1 Teeth", "g1 Hub"], &["g1 Profile"]);
+        let record = GearRecord { features: vec!["g1 Teeth".into(), "g1 Hub".into()], sketches: vec!["g1 Profile".into()], ..record() };
+        remove_geometry(&mut host, "g1", &record).unwrap();
+        assert_eq!(host.calls[1], ("timeline.delete".to_string(), json!({"features": ["g1 Teeth", "g1 Hub", "g1 Profile"]})));
+        assert_eq!(host.calls.len(), 2);
+    }
+
+    /// A name the user gave another feature of the design too cannot be told apart by type:
+    /// refused before anything is deleted, naming the feature.
+    #[test]
+    fn remove_geometry_refuses_a_name_it_cannot_tell_apart() {
+        let mut host = design(&["g1 Teeth", "g1 Bore"], &["g1 Profile", "g1 Bore"]);
+        host.parts[0].features = vec!["g1 Teeth".into()];
+        let e = remove_geometry(&mut host, "g1", &record()).unwrap_err();
+        assert_eq!(e.kind, HostErrorKind::CommandFailed);
+        assert!(e.message.contains("several features named g1 Teeth") && e.message.contains("gear g1"), "{}", e.message);
+        assert!(!host.calls.iter().any(|(c, _)| c == "timeline.delete"));
+        assert_eq!(host.parts[1].features.len(), 2);
     }
 
     #[test]
     fn remove_geometry_skips_what_was_deleted_by_hand() {
-        // the bore cut was deleted by hand; another component's "g1 Teeth" does not count
+        // the bore cut was deleted by hand: its sketch's name is the design's only `g1 Bore` and
+        // goes by name, with no document.inspect
         let mut host = design(&["g1 Teeth"], &["g1 Profile", "g1 Bore"]);
         remove_geometry(&mut host, "g1", &record()).unwrap();
         assert_eq!(host.calls[1], ("timeline.delete".to_string(), json!({"features": ["g1 Teeth", "g1 Profile", "g1 Bore"]})));
+        assert_eq!(host.calls.len(), 2);
 
         let mut host = design(&[], &[]);
         remove_geometry(&mut host, "g1", &record()).unwrap();

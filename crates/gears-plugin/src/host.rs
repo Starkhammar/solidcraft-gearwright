@@ -74,6 +74,11 @@ pub struct FakeHost {
     /// A command that fails as SolidCraft's kernel refuses a result: its name and which of its
     /// calls (1 for the first) fails, with SMLib's message.
     pub fail: Option<(String, usize)>,
+    /// The timeline ids of the components' sketches and features: (index in `parts`, is a
+    /// sketch, name, id). Given when one is made, or on first sight to one a test listed by hand.
+    /// Every timeline id (these, the root's sketches and `built_on`) comes from one count, so the
+    /// ids follow the timeline's order.
+    part_ids: Vec<(usize, bool, String, u64)>,
     components: u64,
     sketches: u64,
     features: u64,
@@ -145,11 +150,71 @@ impl FakeComponent {
 
 #[cfg(test)]
 impl FakeHost {
-    /// Records a feature or sketch made in the active component.
-    fn made(&mut self, sketch: bool, params: &Value) {
+    /// Records a feature or sketch made in the active component, under the timeline id `id`.
+    fn made(&mut self, sketch: bool, params: &Value, id: u64) {
         let (Some(i), Some(name)) = (self.active, params["name"].as_str()) else { return };
         let part = &mut self.parts[i];
         if sketch { &mut part.sketches } else { &mut part.features }.push(name.to_string());
+        self.part_ids.push((i, sketch, name.to_string(), id));
+    }
+
+    /// The components' sketches and features as the timeline holds them: (id, name, is a
+    /// sketch, index in `parts`). One listed by hand gets its id here.
+    fn part_timeline(&mut self) -> Vec<(u64, String, bool, usize)> {
+        let mut out = Vec::new();
+        for i in 0..self.parts.len() {
+            for sketch in [true, false] {
+                let names = if sketch { self.parts[i].sketches.clone() } else { self.parts[i].features.clone() };
+                for (k, name) in names.iter().enumerate() {
+                    let nth = names[..k].iter().filter(|n| *n == name).count();
+                    let known = self.part_ids.iter().filter(|(p, s, n, _)| *p == i && *s == sketch && n == name).nth(nth).map(|e| e.3);
+                    let id = known.unwrap_or_else(|| {
+                        self.sketches += 1;
+                        self.part_ids.push((i, sketch, name.clone(), self.sketches));
+                        self.sketches
+                    });
+                    out.push((id, name.clone(), sketch, i));
+                }
+            }
+        }
+        out
+    }
+
+    /// Every feature of the timeline: (id, name, is a sketch), in the timeline's order.
+    fn timeline(&mut self) -> Vec<(u64, String, bool)> {
+        let mut all: Vec<(u64, String, bool)> = self.part_timeline().into_iter().map(|(id, n, s, _)| (id, n, s)).collect();
+        all.extend(self.root_sketches.iter().map(|(id, n)| (*id, n.clone(), true)));
+        all.extend(self.built_on.iter().map(|(id, n, _)| (*id, n.clone(), false)));
+        all.sort();
+        all
+    }
+
+    /// The ids of the features a command names (`feature`, by id or name), as SolidCraft 0.64
+    /// resolves them: an unknown one, or a name that several features have, is refused.
+    fn feature_ids(&mut self, command: &str, keys: &[Value]) -> Result<Vec<u64>, String> {
+        let timeline = self.timeline();
+        let mut ids = Vec::new();
+        for key in keys {
+            let found: Vec<u64> =
+                timeline.iter().filter(|(id, n, _)| key.as_u64() == Some(*id) || *key == n.as_str()).map(|(id, _, _)| *id).collect();
+            let shown = key.as_str().map_or_else(|| key.to_string(), String::from);
+            match found.as_slice() {
+                [] => return Err(format!("invalid parameters for `{command}`: no feature `{shown}`")),
+                [id] => {
+                    if !ids.contains(id) {
+                        ids.push(*id);
+                    }
+                }
+                several => {
+                    let several: Vec<String> = several.iter().map(u64::to_string).collect();
+                    return Err(format!(
+                        "invalid parameters for `{command}`: ambiguous feature `{shown}`: the features {} have that name. Use its numeric id",
+                        several.join(", ")
+                    ));
+                }
+            }
+        }
+        Ok(ids)
     }
 
     /// Makes the user's feature `feature` in the root, built on the root sketch `sketch`.
@@ -211,8 +276,8 @@ impl Host for FakeHost {
                         return self.refuse(command, params.clone(), format!("another feature is called `{name}`"));
                     }
                 }
-                self.made(true, &params);
                 self.sketches += 1;
+                self.made(true, &params, self.sketches);
                 if let (None, Some(name)) = (self.active, params["name"].as_str()) {
                     self.root_sketches.push((self.sketches, name.to_string()));
                 }
@@ -252,13 +317,14 @@ impl Host for FakeHost {
                 json!({})
             }
             "document.inspect" => {
-                // Only the root's sketches and the user's features built on them carry ids here;
-                // the plugin asks only about its own page.
-                let sketches: Vec<Value> = self.root_sketches.iter().map(|(id, name)| json!({"id": id, "name": name})).collect();
-                let mut timeline: Vec<(u64, &str, &str)> = self.root_sketches.iter().map(|(id, n)| (*id, n.as_str(), "Sketch")).collect();
-                timeline.extend(self.built_on.iter().map(|(id, n, _)| (*id, n.as_str(), "ExtrudeFeature")));
-                timeline.sort();
-                let timeline: Vec<Value> = timeline.iter().map(|(id, name, kind)| json!({"id": id, "name": name, "type": kind})).collect();
+                // The timeline summary: every sketch and feature by id, name and type (a feature
+                // of the fake is an extrude), in the timeline's order.
+                let all = self.timeline();
+                let sketches: Vec<Value> = all.iter().filter(|(_, _, s)| *s).map(|(id, name, _)| json!({"id": id, "name": name})).collect();
+                let timeline: Vec<Value> = all
+                    .iter()
+                    .map(|(id, name, s)| json!({"id": id, "name": name, "type": if *s { "Sketch" } else { "ExtrudeFeature" }}))
+                    .collect();
                 json!({"sketches": sketches, "timeline": timeline})
             }
             "inspect.measure" if params["within"].is_object() => {
@@ -270,6 +336,9 @@ impl Host for FakeHost {
                 json!({"body_count": bodies.len(), "bodies": bodies})
             }
             "timeline.dependents" => {
+                if let Err(message) = self.feature_ids(command, std::slice::from_ref(&params["feature"])) {
+                    return self.refuse(command, params, message);
+                }
                 let sketch = self.root_sketches.iter().find(|(id, n)| params["feature"].as_u64() == Some(*id) || params["feature"] == n.as_str());
                 let Some((_, name)) = sketch.cloned() else {
                     return self.refuse(command, params.clone(), format!("no feature `{}`", params["feature"]));
@@ -563,29 +632,33 @@ impl Host for FakeHost {
                 json!({"active": active, "active_path": path, "components": parts})
             }
             "timeline.delete" => {
-                // An id SolidCraft does not hold fails the whole run (commands.md).
-                let ids: Vec<u64> = params["features"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
-                if let Some(id) = ids.iter().find(|id| !self.root_sketches.iter().any(|(s, _)| s == *id)) {
-                    let message = format!("invalid parameters for `timeline.delete`: no feature `{id}`");
-                    return self.refuse(command, params, message);
-                }
-                // a sketch takes the features built on it with it
+                // By id or by name; an unknown one, or a name several features have (SolidCraft
+                // 0.64: "Use its numeric id"), fails the whole run and deletes nothing.
+                let keys: Vec<Value> = match &params["features"] {
+                    Value::Array(keys) => keys.clone(),
+                    Value::Null => vec![params["feature"].clone()],
+                    key => vec![key.clone()],
+                };
+                let ids = match self.feature_ids(command, &keys) {
+                    Ok(ids) => ids,
+                    Err(message) => return self.refuse(command, params, message),
+                };
+                // a root sketch takes the user's features built on it with it
                 let gone: Vec<String> = self.root_sketches.iter().filter(|(id, _)| ids.contains(id)).map(|(_, n)| n.clone()).collect();
                 let mut deleted = ids.clone();
-                deleted.extend(self.built_on.iter().filter(|(_, _, s)| gone.contains(s)).map(|(id, _, _)| *id));
-                self.built_on.retain(|(_, _, s)| !gone.contains(s));
+                deleted.extend(self.built_on.iter().filter(|(id, _, s)| gone.contains(s) && !ids.contains(id)).map(|(id, _, _)| *id));
+                self.built_on.retain(|(id, _, s)| !gone.contains(s) && !ids.contains(id));
                 self.root_sketches.retain(|(id, _)| !ids.contains(id));
-                if !ids.is_empty() {
-                    self.calls.push((command.to_string(), params));
-                    return Ok(json!({"deleted": deleted}));
+                for (id, name, sketch, i) in self.part_timeline() {
+                    if ids.contains(&id) {
+                        let list = if sketch { &mut self.parts[i].sketches } else { &mut self.parts[i].features };
+                        if let Some(at) = list.iter().position(|n| *n == name) {
+                            list.remove(at);
+                        }
+                        self.part_ids.retain(|e| e.3 != id);
+                    }
                 }
-                let names: Vec<String> = params["features"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
-                for part in &mut self.parts {
-                    part.features.retain(|f| !names.contains(f));
-                    part.sketches.retain(|f| !names.contains(f));
-                }
-                self.root_sketches.retain(|(_, n)| !names.contains(n));
-                json!({"deleted": names})
+                json!({"deleted": deleted})
             }
             c if c.starts_with("solid.") => {
                 if let (Some(name), Some(i)) = (params["body_name"].as_str(), self.active) {
@@ -594,7 +667,8 @@ impl Host for FakeHost {
                         bodies.push(name.to_string());
                     }
                 }
-                self.made(false, &params);
+                self.sketches += 1;
+                self.made(false, &params, self.sketches);
                 self.features += 1;
                 json!({"feature": self.features, "name": params["name"], "created_bodies": ["Body1"]})
             }
