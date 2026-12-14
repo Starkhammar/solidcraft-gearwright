@@ -1401,11 +1401,13 @@ x 98), dialog defaults, `g1 Axis` driven to 7 deg (g2 at -7, g3 at 3.684211).
   `ExtrudeFeature`, `CylinderFeature` ...), but not its component; `component.list` gives the
   names per component, no ids. A pasted copy of a gear's component (`component.paste_new`) gets
   its own names (`g1 Teeth (2)`, `g1 Bore (3)`), so two components rarely share a feature name.
-  Since 0.5.1 `remove_geometry` gives a name when no other feature, sketch or plane in
-  `component.list` has it, and otherwise the id from one `document.inspect`, picked by name and
-  by kind (sketch or not); a name that still fits several is refused before anything is deleted.
-  Every gear with a bore has its sketch and cut both `g<n> Bore`, in designs of every version,
-  so a rebuild of such a gear costs that one host call more.
+  Since 0.5.1 `remove_geometry` deletes by names when no other feature, sketch or plane in
+  `component.list` has any of them (as on every earlier SolidCraft). When one is shared it asks
+  `document.inspect` once and then deletes everything by id, picked by name and by kind (sketch
+  or not), so the list never mixes names and ids (mixed lists were tried on 0.64.0 only); a name
+  that still fits several is refused before anything is deleted. A gear's sketch and cut share a
+  name in designs of every version: `g<n> Bore` for a bore, `g<n> Pockets` for a body with holes
+  or spokes (`edit-holes-no-bore`); a rebuild of such a gear costs that one host call more.
 - `plugin.run` of `create` with `gear_id: "g1", teeth: 30, hub: true, pos_x: 99` on `one-spur.sc`:
   1 body (28234.521 mm³, bbox x -32..32, z 0..16, so at the stored placement, not at x 99), the
   same component and joint (1 dof), storage still holds only g1 (`next_id` 2), features

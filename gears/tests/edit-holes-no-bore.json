@@ -1,0 +1,49 @@
+{
+  "description": "create with gear_id g1 and the gear's own params rebuilds a gear with a holes body and no bore (spur, 40 teeth, module 2, backlash 0, no fillet, no shift, 5 holes, rim 3, width 10) at face width 12. Its pocket sketch and their cut are both named g1 Pockets (holes-no-bore.sc, made with Gearwright 0.5.1, which names them as 0.5.0 and earlier did), so the delete by names that 0.5.0 sent is refused by SolidCraft 0.64 (\"ambiguous feature `g1 Pockets`: the features 5, 6 have that name. Use its numeric id\"); 0.5.1 deletes by ids. The gear is a straight extrusion with holes through, so its volume scales with the width: holes-no-bore.sc measures 35588.764 at width 10 (eval on 0.64.0), so 1.2 x 35588.764 = 42706.517, the bbox the tip circle (42) and the new width 12; one body, so nothing of the old gear is left. Tolerance 1e-4.",
+  "entry": "create",
+  "params": {
+    "gear_id": "g1",
+    "face_width": 12,
+    "type": "spur",
+    "backlash": 0,
+    "root_fillet": false,
+    "teeth": 40,
+    "body_style": "holes",
+    "body_count": 5,
+    "rim_thickness": 3,
+    "bore_type": "none",
+    "profile_shift_mode": "none"
+  },
+  "design": "holes-no-bore.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "gear": "g1"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 42706.517
+      },
+      "bodies": [
+        {
+          "name": "g1 Gear",
+          "bbox": {
+            "min": [
+              -42,
+              -42,
+              0
+            ],
+            "max": [
+              42,
+              42,
+              12
+            ]
+          }
+        }
+      ]
+    },
+    "tolerance": 0.0001
+  }
+}
