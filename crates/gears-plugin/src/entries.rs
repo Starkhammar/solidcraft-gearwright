@@ -1331,10 +1331,10 @@ pub(crate) mod tests {
             assert!(!order.contains(&absent), "{absent} in {order:?}");
         }
         assert_eq!(find(&host, "component.activate"), [&json!({"component": "Spur m2 z20"})]);
-        // `g1 Bore` names a sketch and a cut: those two go by the ids document.inspect gives
-        // (SolidCraft 0.64 refuses a shared name), the others by name
+        // `g1 Bore` names a sketch and a cut (SolidCraft 0.64 refuses a shared name): all four go
+        // by the ids document.inspect gives, none by name
         let id = |name: &str, kind: &str| json!(timeline.iter().find(|f| f["name"] == name && f["type"] == kind).unwrap()["id"]);
-        let deleted = json!({"features": ["g1 Teeth", id("g1 Bore", "ExtrudeFeature"), "g1 Profile", id("g1 Bore", "Sketch")]});
+        let deleted = json!({"features": [id("g1 Teeth", "ExtrudeFeature"), id("g1 Bore", "ExtrudeFeature"), id("g1 Profile", "Sketch"), id("g1 Bore", "Sketch")]});
         assert_eq!(find(&host, "timeline.delete"), [&deleted]);
         let at = |c: &str| order.iter().position(|o| *o == c).unwrap();
         assert!(at("component.activate") < at("document.inspect"));
@@ -1684,11 +1684,18 @@ pub(crate) mod tests {
         let mut host = FakeHost::default();
         execute(&mut host, "create", &json!({"hub": true})).unwrap();
         host.parts[0].features.retain(|f| f != "g1 Hub");
+        let timeline = timeline_of(&host);
         host.calls.clear();
         execute(&mut host, "create", &json!({"gear_id": "g1", "hub": true})).unwrap();
-        let deleted = &find(&host, "timeline.delete")[0]["features"];
-        assert!(!deleted.as_array().unwrap().contains(&json!("g1 Hub")), "{deleted}");
-        assert!(deleted.as_array().unwrap().contains(&json!("g1 Teeth")));
+        // by id (`g1 Bore` names a sketch and a cut): the names of the ids deleted
+        let deleted: Vec<&str> = find(&host, "timeline.delete")[0]["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| timeline.iter().find(|f| f["id"] == *id).unwrap()["name"].as_str().unwrap())
+            .collect();
+        assert!(!deleted.contains(&"g1 Hub"), "{deleted:?}");
+        assert!(deleted.contains(&"g1 Teeth"));
         assert!(host.parts[0].features.contains(&"g1 Hub".to_string()));
     }
 
@@ -1825,8 +1832,8 @@ pub(crate) mod tests {
         execute(&mut host, "create", &json!({"gear_id": "g1", "face_width": 12})).unwrap();
         assert_eq!(find(&host, "component.activate"), [&json!({"component": 2})]);
         let deleted = find(&host, "timeline.delete")[0]["features"].as_array().unwrap();
-        // by name, or by id for `g1 Bore` (sketch and cut), never the user's Extrude1
-        let name = |n: &Value| n.as_str().map(String::from).unwrap_or_else(|| timeline.iter().find(|f| f["id"] == *n).unwrap()["name"].as_str().unwrap().to_string());
+        // all by id (`g1 Bore` names a sketch and a cut), never the user's Extrude1
+        let name = |n: &Value| timeline.iter().find(|f| f["id"] == *n).unwrap()["name"].as_str().unwrap().to_string();
         assert!(!deleted.is_empty() && deleted.iter().all(|n| name(n).starts_with("g1 ")), "{deleted:?}");
         assert_eq!(host.parts[0].features, ["Extrude1"]);
         assert!(host.parts[1].features.contains(&"g1 Teeth".to_string()));

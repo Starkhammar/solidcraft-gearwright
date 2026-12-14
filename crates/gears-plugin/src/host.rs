@@ -79,6 +79,9 @@ pub struct FakeHost {
     /// Every timeline id (these, the root's sketches and `built_on`) comes from one count, so the
     /// ids follow the timeline's order.
     part_ids: Vec<(usize, bool, String, u64)>,
+    /// A component's feature made on one of its sketches (`sketch` of a `solid.` command), by
+    /// timeline id: (feature, sketch). Deleting the sketch deletes the feature, as SolidCraft does.
+    part_on: Vec<(u64, u64)>,
     components: u64,
     sketches: u64,
     features: u64,
@@ -617,7 +620,8 @@ impl Host for FakeHost {
                         .collect();
                 let root_sketches: Vec<&str> = self.root_sketches.iter().map(|(_, n)| n.as_str()).collect();
                 let root_bodies: Vec<&str> = self.root_bodies.iter().map(|(n, _)| n.as_str()).collect();
-                let root = json!({"id": 0, "name": "Untitled", "bodies": root_bodies, "features": [], "sketches": root_sketches, "occurrences": []});
+                let root_features: Vec<&str> = self.built_on.iter().map(|(_, n, _)| n.as_str()).collect();
+                let root = json!({"id": 0, "name": "Untitled", "bodies": root_bodies, "features": root_features, "sketches": root_sketches, "occurrences": []});
                 let mut parts: Vec<Value> = std::iter::once(root).chain(parts).collect();
                 // `compact: true` gives counts for the lists, as SolidCraft does
                 if params["compact"] == true {
@@ -639,10 +643,14 @@ impl Host for FakeHost {
                     Value::Null => vec![params["feature"].clone()],
                     key => vec![key.clone()],
                 };
-                let ids = match self.feature_ids(command, &keys) {
+                let mut ids = match self.feature_ids(command, &keys) {
                     Ok(ids) => ids,
                     Err(message) => return self.refuse(command, params, message),
                 };
+                // a component's sketch takes the features made on it with it
+                let on: Vec<u64> = self.part_on.iter().filter(|(f, s)| ids.contains(s) && !ids.contains(f)).map(|(f, _)| *f).collect();
+                ids.extend(on);
+                self.part_on.retain(|(f, s)| !ids.contains(f) && !ids.contains(s));
                 // a root sketch takes the user's features built on it with it
                 let gone: Vec<String> = self.root_sketches.iter().filter(|(id, _)| ids.contains(id)).map(|(_, n)| n.clone()).collect();
                 let mut deleted = ids.clone();
@@ -667,8 +675,15 @@ impl Host for FakeHost {
                         bodies.push(name.to_string());
                     }
                 }
+                let on = match (self.active, params["sketch"].as_str()) {
+                    (Some(i), Some(sketch)) => self.part_timeline().into_iter().find(|(_, n, s, p)| *p == i && *s && n == sketch).map(|e| e.0),
+                    _ => None,
+                };
                 self.sketches += 1;
                 self.made(false, &params, self.sketches);
+                if let Some(on) = on.filter(|_| self.active.is_some() && params["name"].is_string()) {
+                    self.part_on.push((self.sketches, on));
+                }
                 self.features += 1;
                 json!({"feature": self.features, "name": params["name"], "created_bodies": ["Body1"]})
             }
@@ -709,6 +724,32 @@ mod tests {
                 .unwrap();
         }
         host
+    }
+
+    /// As SolidCraft 0.64: a name two features share is refused in a delete (ids are taken); a
+    /// component's sketch takes the features made on it with it; the root's features are listed.
+    #[test]
+    fn deletes_resolve_names_and_ids_as_solidcraft_does() {
+        let mut host = FakeHost::default();
+        host.run("component.create", json!({"name": "P", "parent": "root", "activate": true})).unwrap();
+        host.run("sketch.create", json!({"name": "g1 Bore"})).unwrap();
+        host.run("solid.extrude", json!({"sketch": "g1 Bore", "name": "g1 Bore"})).unwrap();
+        host.run("solid.cylinder", json!({"name": "g1 Hub"})).unwrap();
+        let refused = failed(host.run("timeline.delete", json!({"features": ["g1 Bore"]})));
+        assert!(refused.contains("ambiguous feature `g1 Bore`: the features") && refused.contains("Use its numeric id"), "{refused}");
+        assert!(failed(host.run("timeline.dependents", json!({"feature": "g1 Bore"}))).contains("ambiguous"));
+        assert!(failed(host.run("timeline.delete", json!({"features": ["nothing"]}))).contains("no feature `nothing`"));
+        let timeline = host.run("document.inspect", json!({"timeline": "summary"})).unwrap()["timeline"].clone();
+        let sketch = timeline.as_array().unwrap().iter().find(|f| f["type"] == "Sketch").unwrap()["id"].clone();
+        let reply = host.run("timeline.delete", json!({"features": [sketch]})).unwrap();
+        assert_eq!(reply["deleted"].as_array().unwrap().len(), 2, "{reply}");
+        assert_eq!((host.parts[0].sketches.len(), host.parts[0].features.clone()), (0, vec!["g1 Hub".to_string()]));
+
+        host.run("component.activate.parent", json!({})).unwrap();
+        host.run("sketch.create", json!({"name": "Mine"})).unwrap();
+        host.build_on("Mine", "My Plate");
+        let list = host.run("component.list", json!({})).unwrap();
+        assert_eq!(list["components"][0]["features"], json!(["My Plate"]));
     }
 
     /// A joint follows one motion link at most, a rack and pinion link's as a gear link's.

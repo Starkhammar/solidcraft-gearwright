@@ -58,13 +58,15 @@ use std::f64::consts::PI;
 pub const MAX_FOLLOW_CALLS: usize = 130;
 
 /// What the rebuild of a wheel under a new thread counts against [`MAX_FOLLOW_CALLS`]: at least
-/// the host calls of the rebuild of the busiest wheel (`a_wheel_rebuild_takes_at_most_its_share`).
+/// the host calls of the rebuild of the busiest wheel: 57, one of them `document.inspect` for the
+/// ids of its old features (`the_worst_worm_edits_stay_within_the_host_call_margin`).
 pub const WHEEL_REBUILD_CALLS: usize = 60;
 
 /// What the edited gear's own rebuild counts against [`MAX_FOLLOW_CALLS`] when it is a strong worm
-/// wheel: its rebuild takes about 45 calls more than the other gears' (56 for the busiest), so an
+/// wheel: its rebuild takes about 45 calls more than the other gears' (57 for the busiest), so an
 /// edit of the busiest strong wheel whose teeth move the most gears the limit allows, with a
-/// manual page shown, stays at least 10 calls under the margin (190 of 200;
+/// manual page shown, stays at least 10 calls under the margin (190 of 200, measured with
+/// 0.5.1;
 /// `the_worst_worm_edits_stay_within_the_host_call_margin`).
 pub const EDITED_WHEEL_CALLS: usize = 10;
 

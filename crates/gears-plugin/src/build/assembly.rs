@@ -214,12 +214,14 @@ pub fn component_frame_from(list: &Value, id: &str, record: &GearRecord) -> Resu
 /// placement and the joint stay. The gear's component must be active. Only what is still in the
 /// component is deleted, so a feature the user deleted by hand does not fail the rebuild.
 ///
-/// Each is named by its name when no other feature, sketch or plane of the design has it, else
-/// by its numeric id: SolidCraft 0.64 refuses a name two features share ("ambiguous feature `g1
-/// Bore`: the features 5, 6 have that name. Use its numeric id"), and every gear with a bore
-/// has a sketch and a cut both named `g<n> Bore` (a gear made by any version: the record holds
-/// the names). The ids come from one `document.inspect` (its timeline summary: id, name, type),
-/// asked only when a name is shared; a sketch is told from a feature by its type. A name that
+/// When no other feature, sketch or plane of the design has any of their names, they are deleted
+/// by name, as SolidCraft has always taken it. Otherwise all of them go by numeric id: SolidCraft
+/// 0.64 refuses a name two features share ("ambiguous feature `g1 Bore`: the features 5, 6 have
+/// that name. Use its numeric id"), and a gear of any version names a sketch and its cut alike:
+/// `g<n> Bore` for a bore, `g<n> Pockets` for a body with holes or spokes (the record holds the
+/// names). The ids come from one `document.inspect` (its timeline summary: id, name, type),
+/// asked only when a name is shared; a sketch is told from a feature by its type. The delete
+/// then holds ids only (a list mixing names and ids is known to work only on 0.64). A name that
 /// still fits several (the user named another feature like it) is refused before anything is
 /// deleted.
 pub fn remove_geometry(host: &mut dyn Host, id: &str, record: &GearRecord) -> Result<(), HostError> {
@@ -253,10 +255,6 @@ pub fn remove_geometry(host: &mut dyn Host, id: &str, record: &GearRecord) -> Re
         let timeline = reply["timeline"].as_array().map(Vec::as_slice).unwrap_or_default();
         let mut targets = Vec::with_capacity(doomed.len());
         for (name, sketch) in &doomed {
-            if named(name) <= 1 {
-                targets.push(json!(name));
-                continue;
-            }
             let ids: Vec<u64> = timeline
                 .iter()
                 .filter(|f| f["name"] == *name && (f["type"] == "Sketch") == *sketch)
@@ -561,13 +559,14 @@ mod tests {
     /// The record's names, as a design made by Gearwright 0.5.0 and earlier holds them: the bore's
     /// sketch and its cut are both `g1 Bore`. SolidCraft 0.64 refuses that name in a delete
     /// ("ambiguous feature `g1 Bore`: the features 5, 6 have that name. Use its numeric id", as
-    /// the fake does): those two go by the ids of one document.inspect, the rest by name, in one
-    /// step.
+    /// the fake does): all four go by the ids of one document.inspect (no name in the list), in
+    /// one step.
     #[test]
     fn remove_geometry_deletes_features_and_sketches_in_one_step() {
         let mut host = design(&["g1 Teeth", "g1 Bore"], &["g1 Profile", "g1 Bore"]);
         let bore = ids_of(&host, "g1 Bore");
         assert_eq!(bore.len(), 2);
+        let (teeth, profile) = (ids_of(&host, "g1 Teeth")[0].clone(), ids_of(&host, "g1 Profile")[0].clone());
         let refused = host.clone().run("timeline.delete", json!({"features": ["g1 Teeth", "g1 Bore", "g1 Profile", "g1 Bore"]})).unwrap_err();
         assert!(refused.message.contains("ambiguous feature `g1 Bore`") && refused.message.contains("Use its numeric id"), "{}", refused.message);
         remove_geometry(&mut host, "g1", &record()).unwrap();
@@ -576,7 +575,7 @@ mod tests {
             [
                 ("component.list".to_string(), json!({})),
                 ("document.inspect".to_string(), json!({"timeline": "summary", "bodies": false})),
-                ("timeline.delete".to_string(), json!({"features": ["g1 Teeth", bore[1], "g1 Profile", bore[0]]})),
+                ("timeline.delete".to_string(), json!({"features": [teeth, bore[1], profile, bore[0]]})),
             ]
         );
         let gear = &host.parts[1];
