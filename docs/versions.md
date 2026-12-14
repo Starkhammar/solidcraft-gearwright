@@ -4,7 +4,17 @@
 
 A design also records the name of the plugin that last saved its data (seen with `solidcraft-cli` 0.53.0: a design saved by Gears 0.3.0 records Gears, and Gearwright's first change to it records Gearwright). Where SolidCraft names the plugin of a design's data without the plugin installed, as in its note "Contains ... data", a design last saved by Gears may still say Gears.
 
-Version 0.5.0. Its changes to 0.4.1 (below) were tested headless with `solidcraft-cli` 0.55.0 and 0.56.0: `just test` in full on each; they were tried in the app on SolidCraft 0.56.0. 0.4.1's changes to 0.4.0 were tested headless with `solidcraft-cli` 0.54.1: `just test` in full and `just range-check`; they have not yet been seen in the app. Version 0.4.0 was tested headless with `solidcraft-cli` 0.53.0: `just test` in full, `just wheel-check` and the worm mesh scripts; the whole of `just mesh-check` has not yet been run on 0.53.0 (it was last run in full on 0.52.0, with 0.3.0), and the new dialog behaviour has not yet been seen in the app (see [development.md](development.md)). Gears 0.3.0 was tested on SolidCraft 0.52.0 (app and `solidcraft-cli`); the verified command behaviour in `docs/reference/commands.md` was first recorded on 0.51.2, and each later entry names the version it was verified on.
+Version 0.5.1. Its change to 0.5.0 (below) was tested headless with `solidcraft-cli` 0.64.0: `just test` in full; it has not yet been seen in the app. 0.5.0's changes to 0.4.1 were tested headless with `solidcraft-cli` 0.55.0 and 0.56.0: `just test` in full on each; they were tried in the app on SolidCraft 0.56.0. 0.4.1's changes to 0.4.0 were tested headless with `solidcraft-cli` 0.54.1: `just test` in full and `just range-check`; they have not yet been seen in the app. Version 0.4.0 was tested headless with `solidcraft-cli` 0.53.0: `just test` in full, `just wheel-check` and the worm mesh scripts; the whole of `just mesh-check` has not yet been run on 0.53.0 (it was last run in full on 0.52.0, with 0.3.0), and the new dialog behaviour has not yet been seen in the app (see [development.md](development.md)). Gears 0.3.0 was tested on SolidCraft 0.52.0 (app and `solidcraft-cli`); the verified command behaviour in `docs/reference/commands.md` was first recorded on 0.51.2, and each later entry names the version it was verified on.
+
+## Gearwright 0.5.1
+
+**Works on SolidCraft 0.64.** On SolidCraft 0.64 Edit Gear of a gear with a bore failed with 0.5.0 (`command timeline.delete failed: ... ambiguous feature g1 Bore: the features 5, 6 have that name. Use its numeric id`), and so did everything that rebuilds such a gear: a new tooth count that moves the partners, a worm's new diameter that remakes its wheel. A gear's bore sketch and its cut are both called `g1 Bore`, and SolidCraft 0.64 no longer takes a name two features share. Gearwright 0.5.1 deletes those two by their ids, which it reads from the design; the names in the design and in its gears data stay as they were, so designs made with any earlier version edit as before.
+
+**A herringbone, double helical or herringbone ring gear has fewer faces on SolidCraft 0.64** (the same solid: volume, area and size unchanged): SolidCraft 0.64 joins the faces of the two halves that lie on one cylinder (the tooth tips and roots; on a double helical gear the roots and the groove). Nothing in Gearwright changed for this; only its tests' face counts did.
+
+**No new permissions.** The manifest asks for the same SolidCraft commands (the ids come from `document.inspect`, which 0.5.0 already listed), capabilities, permissions and limits as 0.5.0; only the version and the package differ.
+
+**The data format stays 1**, unchanged.
 
 ## Gearwright 0.5.0
 

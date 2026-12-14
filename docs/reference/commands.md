@@ -1390,6 +1390,22 @@ x 98), dialog defaults, `g1 Axis` driven to 7 deg (g2 at -7, g3 at 3.684211).
   of a name that no longer exists would fail the run. Checked by hand: on `one-spur.sc`, the bore
   cut deleted by hand (`timeline.delete {feature: 6}`), then `create` with `gear_id: "g1"`
   rebuilt it (1 body, 12261.215 mm³ with no bore, joint 1 dof).
+- **A shared name is refused (SolidCraft 0.64.0).** The delete above, by names, fails on 0.64.0:
+  `invalid parameters for timeline.delete: ambiguous feature g1 Bore: the features 5, 6 have that
+  name. Use its numeric id` (also `timeline.dependents {feature: "g1 Bore"}`; 0.56.0 took it).
+  Names resolve over the whole design, not the active component (`timeline.delete` of `g2 Teeth`
+  with g1's component active deletes g2's). Ids, and names and ids mixed in one list, are taken:
+  `{features: [4, 6, 3, 5]}` and `{features: ["g1 Teeth", 6, "g1 Profile", 5]}` both reply
+  `{"deleted": [4, 6, 3, 5]}`; an id given twice is deleted once. `document.inspect {timeline:
+  "summary", bodies: false}` gives each feature's `id`, `name` and `type` (`Sketch`,
+  `ExtrudeFeature`, `CylinderFeature` ...), but not its component; `component.list` gives the
+  names per component, no ids. A pasted copy of a gear's component (`component.paste_new`) gets
+  its own names (`g1 Teeth (2)`, `g1 Bore (3)`), so two components rarely share a feature name.
+  Since 0.5.1 `remove_geometry` gives a name when no other feature, sketch or plane in
+  `component.list` has it, and otherwise the id from one `document.inspect`, picked by name and
+  by kind (sketch or not); a name that still fits several is refused before anything is deleted.
+  Every gear with a bore has its sketch and cut both `g<n> Bore`, in designs of every version,
+  so a rebuild of such a gear costs that one host call more.
 - `plugin.run` of `create` with `gear_id: "g1", teeth: 30, hub: true, pos_x: 99` on `one-spur.sc`:
   1 body (28234.521 mm³, bbox x -32..32, z 0..16, so at the stored placement, not at x 99), the
   same component and joint (1 dof), storage still holds only g1 (`next_id` 2), features
@@ -2235,7 +2251,7 @@ the sectors' inner circle (r 2.5) away. With the flanks fitted as the feasibilit
 of the mid-plane at r2 (64 points across a pitch) finds space 0 centred where the plain wheel of
 the preview has it. Host calls of the wheel's teeth: 6 for the blank, 6 a plane, 4 (5 with the
 core), whatever the tooth count; the heaviest Edit run of a stored 80-tooth wheel of 5 planes
-with keyway, hub, set screw and nut trap is 63 calls (native test). The preview (the plain wheel)
+with keyway, hub, set screw and nut trap is 63 calls (native test; 64 since 0.5.1, which reads the ids of the old `g1 Bore` sketch and cut with one `document.inspect`). The preview (the plain wheel)
 of the turntable wheel: 2.9 s. A preview kept headless (`plugin.run` with `preview: true` keeps
 its result in a script, above) stores the wheel's record with `wheel_kind: strong`, as the Run
 will build it, while the body in the design is the plain stand-in; a later Run of anything that
